@@ -334,10 +334,12 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
           const tVal = entry.target && entry.target.trim() ? entry.target.trim() : (mergedYears[yr]?.target || '—');
           const cVal = entry.capaian && entry.capaian.trim() ? entry.capaian.trim() : (mergedYears[yr]?.capaian || '—');
           let pct: string | undefined = mergedYears[yr]?.percent;
-          const tNum = parseFloat(tVal.replace(/[^0-9,.-]/g, '').replace(',', '.'));
-          const cNum = parseFloat(cVal.replace(/[^0-9,.-]/g, '').replace(',', '.'));
-          if (!isNaN(tNum) && !isNaN(cNum) && tNum > 0) {
+          const tNum = parseMetricValue(tVal);
+          const cNum = parseMetricValue(cVal);
+          if (tNum !== null && cNum !== null && tNum > 0) {
             pct = `${Math.round((cNum / tNum) * 1000) / 10}%`;
+          } else if (cVal === '—' || !cVal) {
+            pct = undefined;
           }
           mergedYears[yr] = {
             target: tVal,

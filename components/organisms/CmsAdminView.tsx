@@ -31,34 +31,55 @@ import {
   UserPlus,
   FileDown,
   CheckCheck,
-  UploadCloud,
-  Download,
   GripVertical,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   CmsCardItem,
   CmsPillarItem,
   SupersetEmbedConfig,
-  CustomExcelTableData,
-  CustomExcelColumn,
 } from '@/types/cms';
 import { PillarId } from '@/types/dashboard';
-import {
-  downloadFile,
-  parseDelimitedText,
-  generateCustomTableCsv,
-  formatIndonesianDateTime,
-} from '@/lib/excelParser';
+import { formatIndonesianDateTime } from '@/lib/excelParser';
 import { calculatePercentage } from '@/lib/calcPercent';
 import { useAuth } from '@/lib/useAuth';
 import { setClientCardsCache } from '@/lib/useCmsCards';
-import { KendalaDetailItem } from '@/data/programDetailData';
+import {
+  KendalaDetailItem,
+  MonthlyDataPoint,
+  getProgramDetailData,
+} from '@/data/programDetailData';
+import { getIndicatorAnnualRow } from '@/data/pillarAgregatData';
 import { ExecutivePdfButton } from '@/components/molecules/ExecutivePdfButton';
 
 export type PillarTab = 'all' | string;
 export type CategoryFilter = 'all' | 'PKPN' | 'Isu Strategis' | 'RPJMN';
-export type CmsViewMode = 'list' | 'create' | 'edit' | 'metadata' | 'users' | 'pdf-settings' | 'pillars';
-export type MetricType = 'number' | 'percent' | 'text';
+export type CmsViewMode =
+  | 'list'
+  | 'create'
+  | 'edit'
+  | 'metadata'
+  | 'users'
+  | 'pdf-settings'
+  | 'pillars'
+  | 'kendala';
+
+const ANNUAL_YEARS = [2025, 2026, 2027, 2028, 2029] as const;
+
+const MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+] as const;
 
 export const INITIAL_PILLARS: CmsPillarItem[] = [
   { id: 'pendidikan', name: 'Pendidikan', description: 'Pilar Pembangunan Manusia bidang Pendidikan dan Kebudayaan', order: 1 },
@@ -117,6 +138,80 @@ export function unformatIndonesianNumber(input: string): string {
 }
 
 /**
+ * Parses an Indonesian-formatted metric value into a float for percentage calculation.
+ * Handles "36.669" -> 36669, "45,7%" -> 45.7, returns null for qualitative strings.
+ */
+function parseNumericMetric(raw: string): number | null {
+  if (!raw || raw.trim() === '' || raw.trim() === '—' || raw.trim() === '-') return null;
+  const withoutParens = raw.replace(/\(.*?\)/g, '').trim();
+  if (/[a-zA-Z]{2,}/.test(withoutParens.replace(/(unit|satdik|orang|jiwa|persen|poin|sekolah|desa)/gi, '').trim())) {
+    return null;
+  }
+  const clean = withoutParens.replace(/[^0-9,.-]/g, '').trim();
+  if (!clean) return null;
+
+  let normalized = clean;
+  if (normalized.includes('.') && normalized.includes(',')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (normalized.includes('.')) {
+    const parts = normalized.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) {
+      normalized = normalized.replace(/\./g, '');
+    }
+  } else if (normalized.includes(',')) {
+    normalized = normalized.replace(',', '.');
+  }
+
+  const num = parseFloat(normalized);
+  return isNaN(num) ? null : num;
+}
+
+/**
+ * Auto-formats pure numeric input with Indonesian thousands dots while preserving
+ * percentage strings (e.g. "45,7%") and qualitative text (e.g. "Peluncuran Nov 2026").
+ */
+function formatSmartMetricInput(raw: string): string {
+  if (!raw) return '';
+  if (/^[\d.,]+$/.test(raw.trim())) {
+    return formatIndonesianNumber(raw);
+  }
+  return raw;
+}
+
+/**
+ * Creates a clean 12-month array for monthly rincian input.
+ */
+function createEmptyMonthlyYear(): MonthlyDataPoint[] {
+  return MONTH_NAMES.map((monthName, idx) => ({
+    month: idx + 1,
+    monthName,
+    target: 0,
+    capaian: null,
+    totalCapaian: null,
+    targetFormatted: '',
+    capaianFormatted: '',
+    totalCapaianFormatted: '',
+    status: 'Terjadwal',
+    note: '',
+  }));
+}
+
+/**
+ * Extracts editable target value from a stored card target string like
+ * "Target 2026: 201.026 Satuan Pendidikan" -> "201.026"
+ */
+function extractEditableTarget(rawTarget: string, unit?: string): string {
+  if (!rawTarget) return '';
+  let stripped = rawTarget.replace(/^Target\s*\d{4}\s*:\s*/i, '').replace(/^Target\s*:\s*/i, '').trim();
+  if (unit && unit.trim() && unit.trim() !== '%') {
+    const escapedUnit = unit.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const unitRegex = new RegExp(`\\s+${escapedUnit}$`, 'i');
+    stripped = stripped.replace(unitRegex, '').trim();
+  }
+  return stripped;
+}
+
+/**
  * Returns the 3-column Z-grid position label for a given card order.
  * e.g. 1 -> "Baris 1 • Kiri", 2 -> "Baris 1 • Tengah", 3 -> "Baris 1 • Kanan",
  *      4 -> "Baris 2 • Kiri", 5 -> "Baris 2 • Tengah", 6 -> "Baris 2 • Kanan"
@@ -145,6 +240,9 @@ export const CmsAdminView: React.FC = () => {
   const [viewMode, setViewMode] = useState<CmsViewMode>('list');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [savingSection, setSavingSection] = useState<
+    'identitas' | 'metrik' | 'deskripsi' | 'rincian' | 'superset' | null
+  >(null);
 
   // Pagination for Indicator Table (10 items / page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -173,17 +271,9 @@ export const CmsAdminView: React.FC = () => {
   const [isApplyingPdfSettings, setIsApplyingPdfSettings] = useState(false);
   const [isPdfDirty, setIsPdfDirty] = useState(false);
 
-  // Metric Type: 'number' (angka satuan) | 'percent' (%) | 'text' (kualitatif milestone)
-  const [metricType, setMetricType] = useState<MetricType>('number');
-  const [targetYear, setTargetYear] = useState('2026');
-
-  // Strict Separate Inputs per Unit
-  const [numberCapaian, setNumberCapaian] = useState('');
-  const [numberTarget, setNumberTarget] = useState('');
-  const [percentCapaian, setPercentCapaian] = useState('');
-  const [percentTarget, setPercentTarget] = useState('100');
-  const [textCapaian, setTextCapaian] = useState('—');
-  const [textTarget, setTextTarget] = useState('');
+  // Front Dashboard Card Metric Inputs (Unified — no Angka/Persen/Kualitatif toggle)
+  const [capaianInput, setCapaianInput] = useState('');
+  const [targetInput, setTargetInput] = useState('');
 
   // Form general state
   const [formData, setFormData] = useState<{
@@ -212,13 +302,22 @@ export const CmsAdminView: React.FC = () => {
     order: 1,
   });
 
-  // Annual Targets (2025–2029) directly connected to program detail
+  // Tab 2: Annual Targets (2025–2029) & Monthly Realization (Jan–Des)
+  const [rincianSubTab, setRincianSubTab] = useState<'tahunan' | 'bulanan'>('tahunan');
+  const [rincianMonthlyYear, setRincianMonthlyYear] = useState<number>(2026);
   const [annualRows, setAnnualRows] = useState<Record<number, { target: string; capaian: string }>>({
     2025: { target: '', capaian: '' },
     2026: { target: '', capaian: '' },
     2027: { target: '', capaian: '' },
     2028: { target: '', capaian: '' },
     2029: { target: '', capaian: '' },
+  });
+  const [monthlyRows, setMonthlyRows] = useState<Record<number, MonthlyDataPoint[]>>({
+    2025: createEmptyMonthlyYear(),
+    2026: createEmptyMonthlyYear(),
+    2027: createEmptyMonthlyYear(),
+    2028: createEmptyMonthlyYear(),
+    2029: createEmptyMonthlyYear(),
   });
 
   // Pillars Management State
@@ -234,10 +333,23 @@ export const CmsAdminView: React.FC = () => {
   const [isSavingPillar, setIsSavingPillar] = useState(false);
   const [pillarError, setPillarError] = useState<string | null>(null);
 
-  // Kendala & Catatan Pelaksanaan (Isu Strategis) directly connected to program detail
-  const [kendalaList, setKendalaList] = useState<KendalaDetailItem[]>([]);
+  // Global Kendala & Isu Pelaksanaan Management State (Sidebar View)
+  const [kendalaPillarFilter, setKendalaPillarFilter] = useState<PillarTab>('all');
+  const [kendalaProgramFilter, setKendalaProgramFilter] = useState<string>('all');
+  const [kendalaSearchQuery, setKendalaSearchQuery] = useState('');
+  const [kendalaCurrentPage, setKendalaCurrentPage] = useState<number>(1);
+  const [kendalaFilterKey, setKendalaFilterKey] = useState<string>('all|all|');
+
+  const currentKendalaFilterKey = `${kendalaPillarFilter}|${kendalaProgramFilter}|${kendalaSearchQuery}`;
+  if (currentKendalaFilterKey !== kendalaFilterKey) {
+    setKendalaFilterKey(currentKendalaFilterKey);
+    setKendalaCurrentPage(1);
+  }
+
   const [isKendalaModalOpen, setIsKendalaModalOpen] = useState(false);
-  const [editingKendalaIndex, setEditingKendalaIndex] = useState<number | null>(null);
+  const [editingKendalaSource, setEditingKendalaSource] = useState<{ cardId: string; index: number } | null>(null);
+  const [kendalaModalPillarId, setKendalaModalPillarId] = useState<string>('pendidikan');
+  const [kendalaModalProgramId, setKendalaModalProgramId] = useState<string>('');
   const [kendalaFormData, setKendalaFormData] = useState<KendalaDetailItem>({
     id: '',
     title: '',
@@ -245,10 +357,11 @@ export const CmsAdminView: React.FC = () => {
     kendala: '',
     tindakLanjut: '',
   });
-  const [draggedKendalaIndex, setDraggedKendalaIndex] = useState<number | null>(null);
-  const [dragOverKendalaIndex, setDragOverKendalaIndex] = useState<number | null>(null);
+  const [isSavingKendala, setIsSavingKendala] = useState(false);
+  const [draggedKendalaItem, setDraggedKendalaItem] = useState<{ cardId: string; index: number } | null>(null);
+  const [dragOverKendalaItem, setDragOverKendalaItem] = useState<{ cardId: string; index: number } | null>(null);
 
-  const [formActiveTab, setFormActiveTab] = useState<'info' | 'superset' | 'excel' | 'kendala'>('info');
+  const [formActiveTab, setFormActiveTab] = useState<'info' | 'rincian' | 'superset'>('info');
 
   // Cards Table Drag & Drop Reordering
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
@@ -266,10 +379,6 @@ export const CmsAdminView: React.FC = () => {
     title: '',
     updatedAt: '',
   });
-
-  // Multiple Custom Excel Table Sections
-  const [customExcelTables, setCustomExcelTables] = useState<CustomExcelTableData[]>([]);
-  const [excelUploadFeedbackMap, setExcelUploadFeedbackMap] = useState<Record<number, string>>({});
 
   // Users Management State
   const [usersList, setUsersList] = useState<CmsUserItem[]>([]);
@@ -580,66 +689,85 @@ export const CmsAdminView: React.FC = () => {
     }
   };
 
-  // Number input handlers with automatic thousands dots
-  const handleCapaianNumberChange = (raw: string) => {
-    const formatted = formatIndonesianNumber(raw);
-    setNumberCapaian(formatted);
-    // Automatically mirror into 2026 annual row
+  // Unified metric input handlers (auto-thousands for numbers, free text/percent preserved)
+  const handleCapaianInputChange = (raw: string) => {
+    setCapaianInput(formatSmartMetricInput(raw));
+  };
+
+  const handleTargetInputChange = (raw: string) => {
+    setTargetInput(formatSmartMetricInput(raw));
+  };
+
+  // Annual & Monthly Rincian handlers
+  const handleAnnualRowChange = (year: number, field: 'target' | 'capaian', value: string) => {
+    const formatted = formatSmartMetricInput(value);
     setAnnualRows((prev) => ({
       ...prev,
-      2026: { ...prev[2026], capaian: formatted },
+      [year]: {
+        ...(prev[year] || { target: '', capaian: '' }),
+        [field]: formatted,
+      },
     }));
   };
 
-  const handleTargetNumberChange = (raw: string) => {
-    const formatted = formatIndonesianNumber(raw);
-    setNumberTarget(formatted);
-    // Automatically mirror into 2026 annual row
-    setAnnualRows((prev) => ({
-      ...prev,
-      2026: { ...prev[2026], target: formatted },
-    }));
-  };
+  const handleMonthlyRowChange = (
+    year: number,
+    monthNumber: number,
+    field: 'capaianFormatted' | 'totalCapaianFormatted' | 'note',
+    value: string
+  ) => {
+    setMonthlyRows((prev) => {
+      const yearList = prev[year] ? [...prev[year]] : createEmptyMonthlyYear();
+      const idx = yearList.findIndex((m) => m.month === monthNumber);
+      if (idx === -1) return prev;
 
-  // Live percentage calculation based on metric type
-  const formLivePercentage = useMemo<number | null>(() => {
-    if (metricType === 'number') {
-      const c = parseFloat(unformatIndonesianNumber(numberCapaian));
-      const t = parseFloat(unformatIndonesianNumber(numberTarget));
-      if (!isNaN(c) && !isNaN(t) && t > 0) {
-        return Number(((c / t) * 100).toFixed(1));
+      const updated = { ...yearList[idx] };
+      if (field === 'note') {
+        updated.note = value;
+      } else if (field === 'capaianFormatted') {
+        const formatted = formatSmartMetricInput(value);
+        updated.capaianFormatted = formatted;
+        const parsed = parseNumericMetric(formatted);
+        updated.capaian = parsed;
+        if (parsed !== null && !updated.totalCapaianFormatted) {
+          updated.totalCapaian = parsed;
+        }
+        updated.status = formatted.trim() && formatted.trim() !== '—' ? 'Sesuai Target' : 'Terjadwal';
+      } else if (field === 'totalCapaianFormatted') {
+        const formatted = formatSmartMetricInput(value);
+        updated.totalCapaianFormatted = formatted;
+        updated.totalCapaian = parseNumericMetric(formatted);
       }
-      return null;
-    }
-    if (metricType === 'percent') {
-      const c = parseFloat(percentCapaian.replace(',', '.'));
-      if (!isNaN(c)) return c;
-      return null;
+
+      yearList[idx] = updated;
+      return { ...prev, [year]: yearList };
+    });
+  };
+
+  // Live percentage calculation for Front Dashboard Card metrics
+  const formLivePercentage = useMemo<number | null>(() => {
+    const c = parseNumericMetric(capaianInput);
+    const t = parseNumericMetric(targetInput);
+    if (c !== null && t !== null && t > 0) {
+      return Number(((c / t) * 100).toFixed(1));
     }
     return null;
-  }, [metricType, numberCapaian, numberTarget, percentCapaian]);
+  }, [capaianInput, targetInput]);
 
   // Open Create View
   const openCreateView = () => {
-    const defaultPillar = selectedPillar !== 'all' ? selectedPillar : 'pendidikan';
+    const defaultPillar = selectedPillar !== 'all' ? selectedPillar : (pillars[0]?.id || 'pendidikan');
     const defaultCategory = selectedCategory !== 'all' ? selectedCategory : 'PKPN';
-    const isIsuStrategis = defaultCategory === 'Isu Strategis';
 
-    setMetricType(isIsuStrategis ? 'text' : 'number');
-    setTargetYear('2026');
-    setNumberCapaian('');
-    setNumberTarget('');
-    setPercentCapaian('');
-    setPercentTarget('100');
-    setTextCapaian(isIsuStrategis ? '—' : '');
-    setTextTarget(isIsuStrategis ? 'Target: Belum Ditetapkan' : '');
+    setCapaianInput('');
+    setTargetInput('');
 
     setFormData({
       pillarId: defaultPillar,
       category: defaultCategory,
       title: '',
       unit: '',
-      status: isIsuStrategis ? 'Menunggu Data Realisasi' : 'Realisasi 2026',
+      status: 'Realisasi 2026',
       subtext: '',
       description: '',
       picKementerian: '',
@@ -654,14 +782,16 @@ export const CmsAdminView: React.FC = () => {
       2028: { target: '', capaian: '' },
       2029: { target: '', capaian: '' },
     });
+    setMonthlyRows({
+      2025: createEmptyMonthlyYear(),
+      2026: createEmptyMonthlyYear(),
+      2027: createEmptyMonthlyYear(),
+      2028: createEmptyMonthlyYear(),
+      2029: createEmptyMonthlyYear(),
+    });
+    setRincianSubTab('tahunan');
+    setRincianMonthlyYear(2026);
 
-    const initialPillar = selectedPillar !== 'all' ? selectedPillar : (pillars[0]?.id || 'pendidikan');
-    setFormData((prev) => ({
-      ...prev,
-      pillarId: initialPillar,
-    }));
-
-    setKendalaList([]);
     setSupersetEmbed({
       enabled: false,
       srcUrl: '',
@@ -673,21 +803,6 @@ export const CmsAdminView: React.FC = () => {
       title: '',
       updatedAt: '',
     });
-    setCustomExcelTables([
-      {
-        id: `sec_${Date.now()}`,
-        title: 'Matriks Rincian Komponen & Data Khusus',
-        tableName: 'Matriks Rincian Komponen & Data Khusus',
-        columns: [
-          { id: 'col_1', key: 'no', name: 'No', label: 'No' },
-          { id: 'col_2', key: 'program_atau_komponen', name: 'Program atau Komponen', label: 'Program atau Komponen' },
-          { id: 'col_3', key: 'indikasi_data_khusus', name: 'Indikasi data khusus yang diperlukan', label: 'Indikasi data khusus yang diperlukan' },
-        ],
-        rows: [],
-        rowCount: 0,
-      },
-    ]);
-    setExcelUploadFeedbackMap({});
     setEditingCardId(null);
     setFormActiveTab('info');
     setViewMode('create');
@@ -697,36 +812,9 @@ export const CmsAdminView: React.FC = () => {
   const openEditView = (card: CmsCardItem) => {
     setEditingCardId(card.id);
 
-    // Detect metric type
-    const isPercent = card.unit === '%' || card.value.includes('%');
-    const isMilestone = card.isMilestone || card.value === '—' || !/\d/.test(card.value);
-
-    let detectedType: MetricType = 'number';
-    if (isPercent) {
-      detectedType = 'percent';
-    } else if (isMilestone) {
-      detectedType = 'text';
-    }
-
-    setMetricType(detectedType);
-
-    // Extract numbers or text
-    if (detectedType === 'number') {
-      const cleanVal = formatIndonesianNumber(card.value);
-      setNumberCapaian(cleanVal);
-
-      // Extract target number from string like "Target 2026: 80.282 Satuan Pendidikan"
-      const tDigits = card.target.replace(/[^0-9.]/g, '').split('.')[0] ? card.target.match(/[\d.]+/)?.[0] || '' : '';
-      setNumberTarget(tDigits ? formatIndonesianNumber(tDigits) : '');
-    } else if (detectedType === 'percent') {
-      const cleanVal = card.value.replace('%', '').trim();
-      setPercentCapaian(cleanVal);
-      const cleanTgt = card.target.replace(/[^0-9,.]/g, '').trim() || '100';
-      setPercentTarget(cleanTgt);
-    } else {
-      setTextCapaian(card.value);
-      setTextTarget(card.target);
-    }
+    const editableTarget = extractEditableTarget(card.target || '', card.unit);
+    setCapaianInput(card.value && card.value !== '—' ? card.value : '');
+    setTargetInput(editableTarget && editableTarget !== 'Belum Ditetapkan' ? editableTarget : '');
 
     setFormData({
       id: card.id,
@@ -735,7 +823,7 @@ export const CmsAdminView: React.FC = () => {
       category: card.category,
       title: card.title,
       unit: card.unit || '',
-      status: card.status,
+      status: card.status || 'Realisasi 2026',
       subtext: card.subtext || '',
       description: card.description || '',
       picKementerian: card.picKementerian || '',
@@ -743,22 +831,68 @@ export const CmsAdminView: React.FC = () => {
       order: card.order ?? 1,
     });
 
-    // Extract annual targets if available
-    const rawAnnual = (card.annualTargets as Record<string, { target: string; capaian: string }>) || {};
-    setAnnualRows({
-      2025: rawAnnual[2025] || { target: '', capaian: '' },
-      2026: rawAnnual[2026] || {
-        target: detectedType === 'number' ? formatIndonesianNumber(card.target) : card.target,
-        capaian: detectedType === 'number' ? formatIndonesianNumber(card.value) : card.value,
-      },
-      2027: rawAnnual[2027] || { target: '', capaian: '' },
-      2028: rawAnnual[2028] || { target: '', capaian: '' },
-      2029: rawAnnual[2029] || { target: '', capaian: '' },
+    // Hydrate annual targets: saved DB annualTargets overlaid on baseline agregat data
+    const baselineAnnual = getIndicatorAnnualRow(card.slug || card.id, card.pillarId)?.years || {};
+    const rawAnnual = (card.annualTargets as Record<string, { target?: string; capaian?: string }>) || {};
+    const hydratedAnnual: Record<number, { target: string; capaian: string }> = {
+      2025: { target: '', capaian: '' },
+      2026: { target: '', capaian: '' },
+      2027: { target: '', capaian: '' },
+      2028: { target: '', capaian: '' },
+      2029: { target: '', capaian: '' },
+    };
+    ANNUAL_YEARS.forEach((yr) => {
+      const savedEntry = rawAnnual[yr] || rawAnnual[String(yr)];
+      const baseEntry = baselineAnnual[yr];
+      const rawT = savedEntry?.target ?? baseEntry?.target ?? '';
+      const rawC = savedEntry?.capaian ?? baseEntry?.capaian ?? '';
+      hydratedAnnual[yr] = {
+        target: rawT === '—' ? '' : rawT,
+        capaian: rawC === '—' ? '' : rawC,
+      };
     });
+    setAnnualRows(hydratedAnnual);
 
-    // Extract kendala list
-    const rawKendala = (card.kendalaList as KendalaDetailItem[]) || [];
-    setKendalaList(rawKendala);
+    // Hydrate monthly data: saved DB monthlyData overlaid on baseline detail data
+    const baselineDetail = getProgramDetailData(card.slug || card.id, card.title, card.pillarId);
+    const savedMonthly = (card.monthlyData as Record<string, MonthlyDataPoint[]>) || {};
+    const hydratedMonthly: Record<number, MonthlyDataPoint[]> = {};
+    ANNUAL_YEARS.forEach((yr) => {
+      const sourceList =
+        (Array.isArray(savedMonthly[yr]) && savedMonthly[yr].length > 0 && savedMonthly[yr]) ||
+        (Array.isArray(savedMonthly[String(yr)]) && savedMonthly[String(yr)].length > 0 && savedMonthly[String(yr)]) ||
+        baselineDetail.monthlyData?.[yr] ||
+        [];
+      hydratedMonthly[yr] = MONTH_NAMES.map((monthName, idx) => {
+        const found = sourceList.find((m) => m.month === idx + 1);
+        if (found) {
+          return {
+            ...found,
+            month: idx + 1,
+            monthName,
+            capaianFormatted: found.capaianFormatted === '—' ? '' : (found.capaianFormatted || ''),
+            totalCapaianFormatted:
+              found.totalCapaianFormatted === '—' ? '' : (found.totalCapaianFormatted || ''),
+            note: found.note || '',
+          };
+        }
+        return {
+          month: idx + 1,
+          monthName,
+          target: 0,
+          capaian: null,
+          totalCapaian: null,
+          targetFormatted: '',
+          capaianFormatted: '',
+          totalCapaianFormatted: '',
+          status: 'Terjadwal',
+          note: '',
+        };
+      });
+    });
+    setMonthlyRows(hydratedMonthly);
+    setRincianSubTab('tahunan');
+    setRincianMonthlyYear(2026);
 
     // Extract superset embed (Visualisasi Analitik Tunggal)
     setSupersetEmbed(
@@ -775,42 +909,124 @@ export const CmsAdminView: React.FC = () => {
       }
     );
 
-    // Extract multiple custom excel tables
-    if (card.customExcelTables && card.customExcelTables.length > 0) {
-      setCustomExcelTables(card.customExcelTables);
-    } else if (card.customExcelTable) {
-      setCustomExcelTables([card.customExcelTable]);
-    } else {
-      setCustomExcelTables([
-        {
-          id: `sec_${Date.now()}`,
-          title: card.title || 'Matriks Rincian Komponen & Data Khusus',
-          tableName: card.title || 'Matriks Rincian Komponen & Data Khusus',
-          columns: [
-            { id: 'col_1', key: 'no', name: 'No', label: 'No' },
-            { id: 'col_2', key: 'program_atau_komponen', name: 'Program atau Komponen', label: 'Program atau Komponen' },
-            { id: 'col_3', key: 'indikasi_data_khusus', name: 'Indikasi data khusus yang diperlukan', label: 'Indikasi data khusus yang diperlukan' },
-          ],
-          rows: [],
-          rowCount: 0,
-        },
-      ]);
-    }
-    setExcelUploadFeedbackMap({});
-
     setFormActiveTab('info');
     setViewMode('edit');
   };
 
   // ---------------------------------------------------------------------------
-  // Kendala Modal & Drag-and-Drop Handlers
+  // Global Kendala & Isu Pelaksanaan Management (Sidebar View)
   // ---------------------------------------------------------------------------
+  const allKendalaRows = useMemo(() => {
+    const rows: Array<{
+      rowKey: string;
+      cardId: string;
+      cardTitle: string;
+      cardCategory: string;
+      pillarId: string;
+      pillarName: string;
+      indexInCard: number;
+      item: KendalaDetailItem;
+    }> = [];
+
+    cards.forEach((card) => {
+      const list = Array.isArray(card.kendalaList) ? (card.kendalaList as KendalaDetailItem[]) : [];
+      const pillarName = pillars.find((p) => p.id === card.pillarId)?.name || card.pillarId;
+      list.forEach((item, indexInCard) => {
+        rows.push({
+          rowKey: `${card.id}__${item.id || indexInCard}`,
+          cardId: card.id,
+          cardTitle: card.title,
+          cardCategory: card.category,
+          pillarId: card.pillarId,
+          pillarName,
+          indexInCard,
+          item,
+        });
+      });
+    });
+
+    return rows;
+  }, [cards, pillars]);
+
+  const kendalaFilterPrograms = useMemo(() => {
+    return cards
+      .filter((c) => kendalaPillarFilter === 'all' || c.pillarId === kendalaPillarFilter)
+      .sort((a, b) => {
+        if (a.category === 'PKPN' && b.category !== 'PKPN') return -1;
+        if (a.category !== 'PKPN' && b.category === 'PKPN') return 1;
+        return (a.order ?? 99) - (b.order ?? 99);
+      });
+  }, [cards, kendalaPillarFilter]);
+
+  const modalAvailablePrograms = useMemo(() => {
+    return cards
+      .filter((c) => !kendalaModalPillarId || c.pillarId === kendalaModalPillarId)
+      .sort((a, b) => {
+        if (a.category === 'PKPN' && b.category !== 'PKPN') return -1;
+        if (a.category !== 'PKPN' && b.category === 'PKPN') return 1;
+        return (a.order ?? 99) - (b.order ?? 99);
+      });
+  }, [cards, kendalaModalPillarId]);
+
+  const filteredKendalaRows = useMemo(() => {
+    const q = kendalaSearchQuery.trim().toLowerCase();
+    return allKendalaRows.filter((row) => {
+      if (kendalaPillarFilter !== 'all' && row.pillarId !== kendalaPillarFilter) return false;
+      if (kendalaProgramFilter !== 'all' && row.cardId !== kendalaProgramFilter) return false;
+      if (q) {
+        const hay = [
+          row.item.title,
+          row.item.kendala,
+          row.item.tindakLanjut,
+          row.item.klTerkait || '',
+          row.cardTitle,
+          row.pillarName,
+        ]
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+  }, [allKendalaRows, kendalaPillarFilter, kendalaProgramFilter, kendalaSearchQuery]);
+
+  const kendalaTotalPages = Math.ceil(filteredKendalaRows.length / itemsPerPage);
+  const paginatedKendalaRows = useMemo(() => {
+    const start = (kendalaCurrentPage - 1) * itemsPerPage;
+    return filteredKendalaRows.slice(start, start + itemsPerPage);
+  }, [filteredKendalaRows, kendalaCurrentPage, itemsPerPage]);
+
+  const persistCardKendalaList = async (cardId: string, nextList: KendalaDetailItem[]) => {
+    const res = await fetch(`/api/cards/${cardId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kendalaList: nextList }),
+    });
+    if (!res.ok) {
+      throw new Error('Gagal menyimpan daftar isu & kendala');
+    }
+    const json = await res.json();
+    return json.data as CmsCardItem;
+  };
+
   const openAddKendalaModal = () => {
-    setEditingKendalaIndex(null);
+    const defaultPillarId =
+      kendalaPillarFilter !== 'all' ? kendalaPillarFilter : (pillars[0]?.id || 'pendidikan');
+    const pillarCards = cards
+      .filter((c) => c.pillarId === defaultPillarId)
+      .sort((a, b) => (a.category === 'PKPN' && b.category !== 'PKPN' ? -1 : 0));
+    const defaultProgram =
+      (kendalaProgramFilter !== 'all' && cards.find((c) => c.id === kendalaProgramFilter)) ||
+      pillarCards[0] ||
+      cards[0];
+
+    setEditingKendalaSource(null);
+    setKendalaModalPillarId(defaultProgram?.pillarId || defaultPillarId);
+    setKendalaModalProgramId(defaultProgram?.id || '');
     setKendalaFormData({
       id: `knd_${Date.now()}`,
       title: '',
-      klTerkait: formData.picKementerian || '',
+      klTerkait: defaultProgram?.picKementerian || '',
       kendala: '',
       tindakLanjut: '',
       urgensi: 'Tinggi',
@@ -818,14 +1034,21 @@ export const CmsAdminView: React.FC = () => {
     setIsKendalaModalOpen(true);
   };
 
-  const openEditKendalaModal = (index: number) => {
-    setEditingKendalaIndex(index);
-    setKendalaFormData({ ...kendalaList[index] });
+  const openEditKendalaModal = (cardId: string, indexInCard: number, item: KendalaDetailItem) => {
+    const sourceCard = cards.find((c) => c.id === cardId);
+    setEditingKendalaSource({ cardId, index: indexInCard });
+    setKendalaModalPillarId(sourceCard?.pillarId || pillars[0]?.id || 'pendidikan');
+    setKendalaModalProgramId(cardId);
+    setKendalaFormData({ ...item });
     setIsKendalaModalOpen(true);
   };
 
-  const handleSaveKendalaModal = (e: React.FormEvent) => {
+  const handleSaveKendalaModal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!kendalaModalProgramId) {
+      alert('Program PKPN tujuan wajib dipilih.');
+      return;
+    }
     if (!kendalaFormData.title.trim()) {
       alert('Judul kendala wajib diisi.');
       return;
@@ -835,54 +1058,150 @@ export const CmsAdminView: React.FC = () => {
       return;
     }
 
-    if (editingKendalaIndex !== null) {
-      setKendalaList((prev) => {
-        const next = [...prev];
-        next[editingKendalaIndex] = { ...kendalaFormData };
-        return next;
-      });
-    } else {
-      setKendalaList((prev) => [...prev, { ...kendalaFormData }]);
+    const targetCard = cards.find((c) => c.id === kendalaModalProgramId);
+    if (!targetCard) {
+      alert('Program tujuan tidak ditemukan.');
+      return;
     }
-    setIsKendalaModalOpen(false);
+
+    const cleanItem: KendalaDetailItem = {
+      ...kendalaFormData,
+      id: kendalaFormData.id || `knd_${Date.now()}`,
+      title: kendalaFormData.title.trim(),
+      klTerkait: (kendalaFormData.klTerkait || '').trim(),
+      kendala: kendalaFormData.kendala.trim(),
+      tindakLanjut: (kendalaFormData.tindakLanjut || '').trim(),
+    };
+
+    setIsSavingKendala(true);
+    try {
+      let updatedCards = [...cards];
+
+      if (editingKendalaSource && editingKendalaSource.cardId === targetCard.id) {
+        // Edit within same program
+        const existingList = Array.isArray(targetCard.kendalaList)
+          ? [...(targetCard.kendalaList as KendalaDetailItem[])]
+          : [];
+        existingList[editingKendalaSource.index] = cleanItem;
+        const savedCard = await persistCardKendalaList(targetCard.id, existingList);
+        updatedCards = updatedCards.map((c) => (c.id === targetCard.id ? savedCard : c));
+      } else if (editingKendalaSource && editingKendalaSource.cardId !== targetCard.id) {
+        // Re-assign kendala from old program to new program
+        const oldCard = cards.find((c) => c.id === editingKendalaSource.cardId);
+        if (oldCard) {
+          const oldList = (Array.isArray(oldCard.kendalaList)
+            ? [...(oldCard.kendalaList as KendalaDetailItem[])]
+            : []
+          ).filter((_, i) => i !== editingKendalaSource.index);
+          const savedOld = await persistCardKendalaList(oldCard.id, oldList);
+          updatedCards = updatedCards.map((c) => (c.id === oldCard.id ? savedOld : c));
+        }
+        const targetList = Array.isArray(targetCard.kendalaList)
+          ? [...(targetCard.kendalaList as KendalaDetailItem[]), cleanItem]
+          : [cleanItem];
+        const savedTarget = await persistCardKendalaList(targetCard.id, targetList);
+        updatedCards = updatedCards.map((c) => (c.id === targetCard.id ? savedTarget : c));
+      } else {
+        // Add new kendala to assigned program
+        const targetList = Array.isArray(targetCard.kendalaList)
+          ? [...(targetCard.kendalaList as KendalaDetailItem[]), cleanItem]
+          : [cleanItem];
+        const savedTarget = await persistCardKendalaList(targetCard.id, targetList);
+        updatedCards = updatedCards.map((c) => (c.id === targetCard.id ? savedTarget : c));
+      }
+
+      setCards(updatedCards);
+      setClientCardsCache(updatedCards);
+      setIsKendalaModalOpen(false);
+      showToast(
+        editingKendalaSource
+          ? `Isu & kendala pada "${targetCard.title}" berhasil diperbarui.`
+          : `Isu & kendala baru berhasil ditambahkan ke "${targetCard.title}".`
+      );
+    } catch {
+      alert('Gagal menyimpan isu & kendala ke database.');
+    } finally {
+      setIsSavingKendala(false);
+    }
   };
 
-  const handleRemoveKendala = (index: number) => {
-    if (!confirm('Hapus kendala ini?')) return;
-    setKendalaList((prev) => prev.filter((_, i) => i !== index));
+  const handleRemoveKendala = async (cardId: string, indexInCard: number, title: string) => {
+    if (!confirm(`Hapus isu "${title}"?`)) return;
+    const sourceCard = cards.find((c) => c.id === cardId);
+    if (!sourceCard) return;
+
+    const existingList = Array.isArray(sourceCard.kendalaList)
+      ? (sourceCard.kendalaList as KendalaDetailItem[])
+      : [];
+    const nextList = existingList.filter((_, i) => i !== indexInCard);
+
+    try {
+      const savedCard = await persistCardKendalaList(cardId, nextList);
+      const nextCards = cards.map((c) => (c.id === cardId ? savedCard : c));
+      setCards(nextCards);
+      setClientCardsCache(nextCards);
+      showToast(`Isu "${title}" berhasil dihapus.`);
+    } catch {
+      alert('Gagal menghapus isu & kendala.');
+    }
   };
 
-  const handleKendalaDragStart = (e: React.DragEvent, index: number) => {
-    setDraggedKendalaIndex(index);
+  const handleKendalaDragStart = (e: React.DragEvent, cardId: string, index: number) => {
+    setDraggedKendalaItem({ cardId, index });
     e.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleKendalaDragOver = (e: React.DragEvent, index: number) => {
+  const handleKendalaDragOver = (e: React.DragEvent, cardId: string, index: number) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (dragOverKendalaIndex !== index) {
-      setDragOverKendalaIndex(index);
+    if (dragOverKendalaItem?.cardId !== cardId || dragOverKendalaItem?.index !== index) {
+      setDragOverKendalaItem({ cardId, index });
     }
   };
 
-  const handleKendalaDrop = (e: React.DragEvent, targetIndex: number) => {
+  const handleKendalaDrop = async (e: React.DragEvent, targetCardId: string, targetIndex: number) => {
     e.preventDefault();
-    if (draggedKendalaIndex === null || draggedKendalaIndex === targetIndex) {
-      setDraggedKendalaIndex(null);
-      setDragOverKendalaIndex(null);
+    const dragged = draggedKendalaItem;
+    setDraggedKendalaItem(null);
+    setDragOverKendalaItem(null);
+
+    if (!dragged) return;
+    if (dragged.cardId === targetCardId && dragged.index === targetIndex) return;
+
+    if (dragged.cardId !== targetCardId) {
+      showToast('Urutan drag & drop berlaku untuk kendala dalam program yang sama. Gunakan Edit untuk memindahkan program.');
       return;
     }
-    const nextList = [...kendalaList];
-    const [moved] = nextList.splice(draggedKendalaIndex, 1);
+
+    const card = cards.find((c) => c.id === targetCardId);
+    if (!card || !Array.isArray(card.kendalaList)) return;
+
+    const nextList = [...(card.kendalaList as KendalaDetailItem[])];
+    const [moved] = nextList.splice(dragged.index, 1);
     nextList.splice(targetIndex, 0, moved);
-    setKendalaList(nextList);
-    setDraggedKendalaIndex(null);
-    setDragOverKendalaIndex(null);
+
+    // Optimistic update
+    const optimisticCards = cards.map((c) =>
+      c.id === targetCardId ? { ...c, kendalaList: nextList } : c
+    );
+    setCards(optimisticCards);
+    setClientCardsCache(optimisticCards);
+
+    try {
+      const saved = await persistCardKendalaList(targetCardId, nextList);
+      const synced = cards.map((c) => (c.id === targetCardId ? saved : c));
+      setCards(synced);
+      setClientCardsCache(synced);
+      showToast(`Urutan kendala pada "${card.title}" diperbarui.`);
+    } catch {
+      fetchAllCards();
+      alert('Gagal menyimpan perubahan urutan kendala.');
+    }
   };
 
   const handleKendalaDragEnd = () => {
-    setDraggedKendalaIndex(null);
-    setDragOverKendalaIndex(null);
+    setDraggedKendalaItem(null);
+    setDragOverKendalaItem(null);
   };
 
   // ---------------------------------------------------------------------------
@@ -1030,199 +1349,222 @@ export const CmsAdminView: React.FC = () => {
     showToast('Embed Apache Superset dikosongkan.');
   };
 
-  // ---------------------------------------------------------------------------
-  // Multiple Custom Excel Table Section Handlers
-  // ---------------------------------------------------------------------------
-  const handleAddExcelTableSection = () => {
-    const newIdx = customExcelTables.length + 1;
-    const newSec: CustomExcelTableData = {
-      id: `sec_${Date.now()}_${newIdx}`,
-      title: `Matriks Data ${newIdx}`,
-      tableName: `Matriks Data ${newIdx}`,
-      description: '',
-      columns: [
-        { id: 'col_1', key: 'no', name: 'No', label: 'No' },
-        { id: 'col_2', key: 'program_atau_komponen', name: 'Program atau Komponen', label: 'Program atau Komponen' },
-        { id: 'col_3', key: 'indikasi_data_khusus', name: 'Indikasi data khusus yang diperlukan', label: 'Indikasi data khusus yang diperlukan' },
-      ],
-      rows: [],
-      rowCount: 0,
-    };
-    setCustomExcelTables((prev) => [...prev, newSec]);
-    showToast(`Section tabel "${newSec.title}" ditambahkan.`);
-  };
+  // Helpers to build metric & monthly payloads cleanly (reused by per-card and full save)
+  const buildMetricFields = () => {
+    const finalUnit = formData.unit.trim();
+    const rawCapaian = capaianInput.trim();
+    const rawTarget = targetInput.trim();
 
-  const handleRemoveExcelTableSection = (index: number) => {
-    if (customExcelTables.length <= 1) {
-      alert('Minimal harus ada 1 section tabel.');
-      return;
-    }
-    if (!confirm('Apakah Anda yakin ingin menghapus section tabel ini?')) return;
-    setCustomExcelTables((prev) => prev.filter((_, i) => i !== index));
-    showToast('Section tabel berhasil dihapus.');
-  };
+    const parsedCapaian = parseNumericMetric(rawCapaian);
+    const parsedTarget = parseNumericMetric(rawTarget);
+    const isQualitative =
+      parsedCapaian === null && parsedTarget === null && (Boolean(rawTarget) || rawCapaian === '' || rawCapaian === '—');
 
-  const handleUpdateSectionTitle = (index: number, title: string) => {
-    setCustomExcelTables((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], title, tableName: title };
-      return next;
-    });
-  };
+    let finalValue = rawCapaian || '—';
+    let finalTarget = rawTarget || 'Target: Belum Ditetapkan';
+    let finalIsMilestone = false;
+    let finalMilestoneContent: string | null = null;
+    let finalPercent: number | null = formLivePercentage;
 
-  const handleUpdateSectionDesc = (index: number, description: string) => {
-    setCustomExcelTables((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], description };
-      return next;
-    });
-  };
-
-  const handleUploadTemplateFile = (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      const base64 = ev.target?.result as string;
-      let parsedCols: CustomExcelColumn[] | null = null;
-      if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
-        try {
-          const text = await file.text();
-          const parsed = parseDelimitedText(text);
-          if (parsed.headers.length > 0) {
-            parsedCols = parsed.headers.map((h, i) => ({
-              id: `col_${i + 1}`,
-              name: h,
-              label: h,
-              key: h.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30) || `col_${i}`,
-            }));
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      setCustomExcelTables((prev) => {
-        const next = [...prev];
-        next[index] = {
-          ...next[index],
-          templateFileName: file.name,
-          templateFileBase64: base64,
-          ...(parsedCols ? { columns: parsedCols } : {}),
-        };
-        return next;
-      });
-      showToast(`Template file "${file.name}" berhasil diunggah.`);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleDownloadSectionTemplate = (index: number) => {
-    const sec = customExcelTables[index];
-    if (!sec) return;
-
-    if (sec.templateFileBase64 && sec.templateFileName) {
-      const a = document.createElement('a');
-      a.href = sec.templateFileBase64;
-      a.download = sec.templateFileName;
-      a.click();
-      showToast(`Template "${sec.templateFileName}" diunduh.`);
+    if (isQualitative) {
+      finalValue = rawCapaian || '—';
+      finalTarget = rawTarget || 'Target: Belum Ditetapkan';
+      finalIsMilestone = true;
+      finalMilestoneContent = rawTarget || null;
+      finalPercent = null;
+    } else if (finalUnit === '%' || rawCapaian.includes('%') || rawTarget.includes('%')) {
+      finalValue = rawCapaian ? (rawCapaian.includes('%') ? rawCapaian : `${rawCapaian}%`) : '0%';
+      finalTarget = rawTarget
+        ? rawTarget.startsWith('Target')
+          ? rawTarget
+          : `Target 2026: ${rawTarget.includes('%') ? rawTarget : `${rawTarget}%`}`
+        : 'Target 2026: Belum Ditetapkan';
     } else {
-      const cols = sec.columns && sec.columns.length > 0 ? sec.columns : [
-        { id: 'col_1', key: 'no', name: 'No', label: 'No' },
-        { id: 'col_2', key: 'program_atau_komponen', name: 'Program atau Komponen', label: 'Program atau Komponen' },
-        { id: 'col_3', key: 'indikasi_data_khusus', name: 'Indikasi data khusus yang diperlukan', label: 'Indikasi data khusus yang diperlukan' },
-      ];
-      const csvContent = generateCustomTableCsv(cols, []);
-      const filename = `Template_${(sec.title || formData.title || 'Indikator').replace(/\s+/g, '_')}.csv`;
-      downloadFile(filename, csvContent);
-      showToast(`Template "${filename}" diunduh.`);
+      finalValue = rawCapaian || '0';
+      finalTarget = rawTarget
+        ? rawTarget.startsWith('Target')
+          ? rawTarget
+          : `Target 2026: ${rawTarget}${finalUnit ? ` ${finalUnit}` : ''}`
+        : 'Target 2026: Belum Ditetapkan';
     }
+
+    return {
+      value: finalValue,
+      target: finalTarget,
+      unit: finalUnit,
+      percent: finalPercent,
+      isMilestone: finalIsMilestone,
+      milestoneContent: finalMilestoneContent,
+    };
   };
 
-  const handleUploadDataFile = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const text = await file.text();
-      const parsed = parseDelimitedText(text);
-      if (parsed.headers.length === 0 || parsed.rows.length === 0) {
-        setExcelUploadFeedbackMap((prev) => ({
-          ...prev,
-          [index]: 'File tidak memiliki baris data atau kosong.',
+  const buildCleanedMonthlyData = () => {
+    const cleanedMonthlyData: Record<number, MonthlyDataPoint[]> = {};
+    ANNUAL_YEARS.forEach((yr) => {
+      const list = monthlyRows[yr] || [];
+      const hasData = list.some(
+        (m) =>
+          (m.capaianFormatted && m.capaianFormatted.trim() !== '' && m.capaianFormatted.trim() !== '—') ||
+          (m.totalCapaianFormatted && m.totalCapaianFormatted.trim() !== '' && m.totalCapaianFormatted.trim() !== '—') ||
+          (m.note && m.note.trim() !== '')
+      );
+      if (hasData) {
+        cleanedMonthlyData[yr] = list.map((m) => ({
+          ...m,
+          capaianFormatted: m.capaianFormatted?.trim() || '—',
+          totalCapaianFormatted: m.totalCapaianFormatted?.trim() || m.capaianFormatted?.trim() || '—',
         }));
+      }
+    });
+    return cleanedMonthlyData;
+  };
+
+  // Save a single card section independently
+  const handleSaveCardSection = async (
+    section: 'identitas' | 'metrik' | 'deskripsi' | 'rincian' | 'superset'
+  ) => {
+    // Creating a new card requires title & pillarId first
+    if (viewMode === 'create' || !editingCardId) {
+      if (!formData.title.trim()) {
+        alert('Judul indikator / program wajib diisi terlebih dahulu sebelum menyimpan.');
+        setFormActiveTab('info');
+        return;
+      }
+      if (!formData.pillarId) {
+        alert('Pilar program wajib dipilih terlebih dahulu.');
+        setFormActiveTab('info');
         return;
       }
 
-      const newCols: CustomExcelColumn[] = parsed.headers.map((h, i) => ({
-        id: `col_${i + 1}`,
-        name: h,
-        label: h,
-        key: h.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30) || `col_${i}`,
-      }));
+      const metricFields = buildMetricFields();
+      const cleanedMonthlyData = buildCleanedMonthlyData();
+      const createPayload: Record<string, unknown> = {
+        ...formData,
+        status: formData.status || 'Realisasi 2026',
+        ...metricFields,
+        annualTargets: annualRows,
+        ...(Object.keys(cleanedMonthlyData).length > 0 ? { monthlyData: cleanedMonthlyData } : {}),
+        supersetEmbed: {
+          ...supersetEmbed,
+          widthPercent: 100,
+          heightPx: 450,
+        },
+        kendalaList: [],
+      };
 
-      const normalizedRows: Record<string, string>[] = parsed.rows.map((r) => {
-        const rowObj: Record<string, string> = {};
-        parsed.headers.forEach((h, idx) => {
-          const colKey = newCols[idx].key;
-          rowObj[colKey] = r[h] || '';
-          rowObj[h] = r[h] || '';
+      setSavingSection(section);
+      try {
+        const res = await fetch('/api/cards', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(createPayload),
         });
-        return rowObj;
-      });
+        if (res.ok) {
+          const json = await res.json();
+          const created = json.data as CmsCardItem;
+          const nextCards = [created, ...cards];
+          setCards(nextCards);
+          setClientCardsCache(nextCards);
+          setEditingCardId(created.id);
+          setFormData((prev) => ({ ...prev, id: created.id, slug: created.slug }));
+          setViewMode('edit');
+          showToast(`Program "${created.title}" berhasil dibuat dan disimpan.`);
+        } else {
+          const errJson = await res.json().catch(() => null);
+          alert(errJson?.error || 'Gagal menyimpan program baru');
+        }
+      } catch {
+        alert('Terjadi kesalahan jaringan');
+      } finally {
+        setSavingSection(null);
+      }
+      return;
+    }
 
-      const nowIso = new Date().toISOString();
-      setCustomExcelTables((prev) => {
-        const next = [...prev];
-        next[index] = {
-          ...next[index],
-          columns: newCols,
-          rows: normalizedRows,
-          fileName: file.name,
-          rowCount: normalizedRows.length,
-          uploadedAt: nowIso,
-          lastUploadedAt: nowIso,
-        };
-        return next;
-      });
+    // Partial update for existing card
+    let patch: Record<string, unknown> = {};
+    let sectionLabel = 'Perubahan';
 
-      setExcelUploadFeedbackMap((prev) => ({
-        ...prev,
-        [index]: `Berhasil memuat ${normalizedRows.length} baris data dari "${file.name}".`,
-      }));
-      showToast(`Data Excel berhasil diunggah (${normalizedRows.length} baris)`);
-    } catch (err) {
-      console.error('Error parsing excel CSV:', err);
-      setExcelUploadFeedbackMap((prev) => ({
-        ...prev,
-        [index]: 'Gagal membaca file. Pastikan format CSV valid.',
-      }));
+    if (section === 'identitas') {
+      if (!formData.title.trim()) {
+        alert('Judul indikator / program wajib diisi.');
+        return;
+      }
+      if (!formData.pillarId) {
+        alert('Pilar program wajib dipilih.');
+        return;
+      }
+      patch = {
+        pillarId: formData.pillarId,
+        category: formData.category,
+        title: formData.title.trim(),
+        unit: formData.unit.trim(),
+        picKementerian: formData.picKementerian.trim(),
+        order: formData.order,
+      };
+      sectionLabel = 'Identitas program';
+    } else if (section === 'metrik') {
+      const metricFields = buildMetricFields();
+      patch = {
+        value: metricFields.value,
+        target: metricFields.target,
+        percent: metricFields.percent,
+        isMilestone: metricFields.isMilestone,
+        milestoneContent: metricFields.milestoneContent,
+      };
+      sectionLabel = 'Metrik kartu depan';
+    } else if (section === 'deskripsi') {
+      patch = {
+        subtext: formData.subtext,
+        description: formData.description,
+        isActive: formData.isActive,
+      };
+      sectionLabel = 'Judul & deskripsi program';
+    } else if (section === 'rincian') {
+      const cleanedMonthlyData = buildCleanedMonthlyData();
+      patch = {
+        annualTargets: annualRows,
+        ...(Object.keys(cleanedMonthlyData).length > 0 ? { monthlyData: cleanedMonthlyData } : {}),
+      };
+      sectionLabel = 'Rincian target & capaian';
+    } else if (section === 'superset') {
+      patch = {
+        supersetEmbed: {
+          ...supersetEmbed,
+          widthPercent: 100,
+          heightPx: 450,
+        },
+      };
+      sectionLabel = 'Embed Superset';
+    }
+
+    setSavingSection(section);
+    try {
+      const res = await fetch(`/api/cards/${editingCardId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const nextCards = cards.map((c) =>
+          c.id === editingCardId || c.slug === editingCardId ? json.data : c
+        );
+        setCards(nextCards);
+        setClientCardsCache(nextCards);
+        showToast(`${sectionLabel} berhasil disimpan.`);
+      } else {
+        const errJson = await res.json().catch(() => null);
+        alert(errJson?.error || `Gagal menyimpan ${sectionLabel.toLowerCase()}`);
+      }
+    } catch {
+      alert('Terjadi kesalahan jaringan');
+    } finally {
+      setSavingSection(null);
     }
   };
 
-  const handleClearSectionData = (index: number) => {
-    setCustomExcelTables((prev) => {
-      const next = [...prev];
-      next[index] = {
-        ...next[index],
-        rows: [],
-        rowCount: 0,
-        fileName: undefined,
-        uploadedAt: new Date().toISOString(),
-      };
-      return next;
-    });
-    setExcelUploadFeedbackMap((prev) => {
-      const copy = { ...prev };
-      delete copy[index];
-      return copy;
-    });
-    showToast('Data tabel dikosongkan.');
-  };
-
-  // Save Form (Create or Update Card & Connected Details)
+  // Save Form (Create full new card in one click)
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.title.trim()) {
@@ -1234,52 +1576,25 @@ export const CmsAdminView: React.FC = () => {
       return;
     }
 
-    let finalValue = '';
-    let finalTarget = '';
-    let finalUnit = formData.unit.trim();
-    let finalIsMilestone = false;
-    let finalMilestoneContent: string | null = null;
-    let finalPercent: number | null = null;
+    const metricFields = buildMetricFields();
+    const cleanedMonthlyData = buildCleanedMonthlyData();
 
-    if (metricType === 'number') {
-      finalValue = numberCapaian.trim() || '0';
-      const cleanTargetNum = numberTarget.trim();
-      finalTarget = cleanTargetNum
-        ? `Target ${targetYear}: ${cleanTargetNum}${finalUnit ? ` ${finalUnit}` : ''}`
-        : `Target ${targetYear}: Belum Ditetapkan`;
-      finalPercent = formLivePercentage;
-    } else if (metricType === 'percent') {
-      finalUnit = '%';
-      finalValue = percentCapaian.includes('%') ? percentCapaian.trim() : `${percentCapaian.trim()}%`;
-      finalTarget = `Target ${targetYear}: ${percentTarget.includes('%') ? percentTarget.trim() : `${percentTarget.trim()}%`}`;
-      finalPercent = formLivePercentage;
-    } else {
-      finalValue = textCapaian.trim() || '—';
-      finalTarget = textTarget.trim() || 'Target: Belum Ditetapkan';
-      finalIsMilestone = true;
-      finalMilestoneContent = textTarget.trim();
-      finalPercent = null;
-    }
-
-    const payload = {
+    const payload: Record<string, unknown> = {
       ...formData,
-      status: `Realisasi ${targetYear}`,
-      value: finalValue,
-      target: finalTarget,
-      unit: finalUnit,
-      percent: finalPercent,
-      isMilestone: finalIsMilestone,
-      milestoneContent: finalMilestoneContent,
-      kendalaList: kendalaList,
+      status: formData.status || 'Realisasi 2026',
+      ...metricFields,
       annualTargets: annualRows,
+      ...(Object.keys(cleanedMonthlyData).length > 0 ? { monthlyData: cleanedMonthlyData } : {}),
       supersetEmbed: {
         ...supersetEmbed,
         widthPercent: 100,
         heightPx: 450,
       },
-      customExcelTables: customExcelTables,
-      customExcelTable: customExcelTables[0] || undefined,
     };
+
+    if (viewMode === 'create') {
+      payload.kendalaList = [];
+    }
 
     setIsSaving(true);
     try {
@@ -1294,7 +1609,7 @@ export const CmsAdminView: React.FC = () => {
           const nextCards = cards.map((c) => (c.id === editingCardId || c.slug === editingCardId ? json.data : c));
           setCards(nextCards);
           setClientCardsCache(nextCards);
-          showToast(`Indikator "${formData.title}" dan rincian detail berhasil diperbarui`);
+          showToast(`Indikator "${formData.title}" berhasil diperbarui`);
           setViewMode('list');
         } else {
           const errJson = await res.json().catch(() => null);
@@ -1311,7 +1626,7 @@ export const CmsAdminView: React.FC = () => {
           const nextCards = [json.data, ...cards];
           setCards(nextCards);
           setClientCardsCache(nextCards);
-          showToast(`Indikator "${formData.title}" dan rincian detail berhasil ditambahkan`);
+          showToast(`Indikator "${formData.title}" berhasil ditambahkan`);
           setViewMode('list');
         } else {
           const errJson = await res.json().catch(() => null);
@@ -1663,6 +1978,32 @@ export const CmsAdminView: React.FC = () => {
                 {cards.length}
               </span>
             </button>
+
+            {/* Kelola Isu & Kendala */}
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('kendala');
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'kendala'
+                  ? 'bg-[#4F83CC] text-white shadow-xs font-bold'
+                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="h-4 w-4 shrink-0 stroke-[1.75]" />
+                <span>Isu &amp; Kendala</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  viewMode === 'kendala' ? 'bg-[#3b6eb3] text-white' : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {allKendalaRows.length}
+              </span>
+            </button>
           </div>
 
           {/* Group 2: Konfigurasi */}
@@ -1772,6 +2113,10 @@ export const CmsAdminView: React.FC = () => {
                   ? 'Informasi Tampilan Depan'
                   : viewMode === 'pdf-settings'
                   ? 'Pengaturan Unduh Ringkasan'
+                  : viewMode === 'pillars'
+                  ? 'Kelola Pilar'
+                  : viewMode === 'kendala'
+                  ? 'Isu & Kendala'
                   : viewMode === 'users'
                   ? 'Manajemen Pengguna'
                   : viewMode === 'create'
@@ -1790,6 +2135,8 @@ export const CmsAdminView: React.FC = () => {
                 ? 'Pengaturan Indikator Ringkasan Eksekutif (PDF)'
                 : viewMode === 'pillars'
                 ? 'Kelola Pilar Prioritas'
+                : viewMode === 'kendala'
+                ? `Kelola Isu & Kendala (${filteredKendalaRows.length})`
                 : viewMode === 'users'
                 ? 'Kelola Akun & Hak Akses Pengguna'
                 : viewMode === 'create'
@@ -1803,15 +2150,10 @@ export const CmsAdminView: React.FC = () => {
                 Kelola pilar pembangunan manusia dan kebudayaan sebagai payung koordinasi program.
               </p>
             )}
-            {viewMode === 'pillars' && (
-              <button
-                type="button"
-                onClick={openCreatePillarModal}
-                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
-              >
-                <Plus className="h-4 w-4 stroke-[2]" />
-                <span>Tambah Pilar Baru</span>
-              </button>
+            {viewMode === 'kendala' && (
+              <p className="text-xs text-slate-500 font-normal mt-0.5">
+                Kelola isu pelaksanaan lintas program PKPN, filter berdasarkan pilar, dan atur urutan kendala per program.
+              </p>
             )}
 
             {viewMode === 'list' && (
@@ -1823,6 +2165,27 @@ export const CmsAdminView: React.FC = () => {
 
           {/* Action Button Set */}
           <div className="flex flex-wrap items-center gap-2">
+            {viewMode === 'pillars' && (
+              <button
+                type="button"
+                onClick={openCreatePillarModal}
+                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+              >
+                <Plus className="h-4 w-4 stroke-[2]" />
+                <span>Tambah Pilar Baru</span>
+              </button>
+            )}
+
+            {viewMode === 'kendala' && (
+              <button
+                type="button"
+                onClick={openAddKendalaModal}
+                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+              >
+                <Plus className="h-4 w-4 stroke-[2]" />
+                <span>Tambah Isu / Kendala</span>
+              </button>
+            )}
             {viewMode === 'list' && (
               <>
                 <button
@@ -1914,6 +2277,228 @@ export const CmsAdminView: React.FC = () => {
 
         {/* WORKSPACE CONTENT ROUTER */}
         <div className="flex-1 p-6 space-y-6">
+          {/* =============================================================== */}
+          {/* VIEW MODE KENDALA: KELOLA ISU & KENDALA LINTAS PROGRAM PKPN     */}
+          {/* =============================================================== */}
+          {viewMode === 'kendala' && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+              {/* Filter & Search Bar */}
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Filter Pilar */}
+                  <div className="relative min-w-[180px]">
+                    <select
+                      aria-label="Filter Pilar"
+                      value={kendalaPillarFilter}
+                      onChange={(e) => {
+                        setKendalaPillarFilter(e.target.value);
+                        setKendalaProgramFilter('all');
+                      }}
+                      className="h-9 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
+                    >
+                      <option value="all">Semua Pilar</option>
+                      {pillars.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Pilar {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+
+                  {/* Filter Program */}
+                  <div className="relative min-w-[220px] max-w-xs">
+                    <select
+                      aria-label="Filter Program"
+                      value={kendalaProgramFilter}
+                      onChange={(e) => setKendalaProgramFilter(e.target.value)}
+                      className="h-9 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
+                    >
+                      <option value="all">Semua Program</option>
+                      {kendalaFilterPrograms.map((prog) => (
+                        <option key={prog.id} value={prog.id}>
+                          {prog.title} ({prog.category})
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                {/* Search Input */}
+                <div className="relative w-full lg:w-80">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={kendalaSearchQuery}
+                    onChange={(e) => setKendalaSearchQuery(e.target.value)}
+                    placeholder="Cari kendala, tindak lanjut, K/L, atau program..."
+                    className="h-9 w-full pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all"
+                  />
+                  {kendalaSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setKendalaSearchQuery('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Kendala Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                      <th className="py-3 px-4 w-16 text-center">Urut</th>
+                      <th className="py-3 px-4 min-w-[260px]">Isu &amp; Kendala</th>
+                      <th className="py-3 px-4 min-w-[210px]">Program PKPN &amp; Pilar</th>
+                      <th className="py-3 px-4 min-w-[140px]">K/L Terkait</th>
+                      <th className="py-3 px-4 w-24 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium">
+                    {paginatedKendalaRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-12 text-center text-slate-500">
+                          {allKendalaRows.length === 0
+                            ? 'Belum ada isu atau kendala yang tercatat. Klik "Tambah Isu / Kendala" untuk membuat baru.'
+                            : 'Tidak ada isu atau kendala yang sesuai dengan filter pencarian.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedKendalaRows.map((row) => {
+                        const isDragging =
+                          draggedKendalaItem?.cardId === row.cardId &&
+                          draggedKendalaItem?.index === row.indexInCard;
+                        const isDragOver =
+                          dragOverKendalaItem?.cardId === row.cardId &&
+                          dragOverKendalaItem?.index === row.indexInCard;
+
+                        return (
+                          <tr
+                            key={row.rowKey}
+                            draggable
+                            onDragStart={(e) => handleKendalaDragStart(e, row.cardId, row.indexInCard)}
+                            onDragOver={(e) => handleKendalaDragOver(e, row.cardId, row.indexInCard)}
+                            onDrop={(e) => handleKendalaDrop(e, row.cardId, row.indexInCard)}
+                            onDragEnd={handleKendalaDragEnd}
+                            className={`transition-colors cursor-grab active:cursor-grabbing ${
+                              isDragging
+                                ? 'opacity-40 bg-blue-50/60'
+                                : isDragOver
+                                ? 'bg-blue-50/80 ring-1 ring-inset ring-blue-500'
+                                : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <td className="py-3.5 px-4 text-center align-top">
+                              <div className="inline-flex items-center gap-1 text-slate-400">
+                                <GripVertical className="h-3.5 w-3.5 shrink-0" />
+                                <span className="font-bold text-slate-600 tabular-nums">
+                                  #{row.indexInCard + 1}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 align-top max-w-md">
+                              <div className="font-bold text-slate-900 leading-snug">
+                                {row.item.title}
+                              </div>
+                              <p className="text-[11px] text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                                {row.item.kendala}
+                              </p>
+                              {row.item.tindakLanjut && (
+                                <p className="text-[11px] text-slate-500 mt-1 line-clamp-1">
+                                  <span className="font-semibold text-slate-700">Tindak lanjut:</span>{' '}
+                                  {row.item.tindakLanjut}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 align-top">
+                              <div className="font-bold text-slate-900 leading-snug">
+                                {row.cardTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {row.pillarName} &bull; {row.cardCategory}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 align-top text-slate-700">
+                              {row.item.klTerkait || '—'}
+                            </td>
+                            <td className="py-3.5 px-4 align-top text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditKendalaModal(row.cardId, row.indexInCard, row.item)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                  title="Edit Isu & Kendala"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 stroke-[2]" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemoveKendala(row.cardId, row.indexInCard, row.item.title)
+                                  }
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title="Hapus Isu & Kendala"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Footer */}
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+                <div>
+                  Menampilkan{' '}
+                  <strong className="text-slate-900">
+                    {filteredKendalaRows.length === 0 ? 0 : (kendalaCurrentPage - 1) * itemsPerPage + 1}
+                  </strong>
+                  –
+                  <strong className="text-slate-900">
+                    {Math.min(kendalaCurrentPage * itemsPerPage, filteredKendalaRows.length)}
+                  </strong>{' '}
+                  dari <strong className="text-slate-900">{filteredKendalaRows.length}</strong> isu &amp; kendala
+                </div>
+                {kendalaTotalPages > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={kendalaCurrentPage === 1}
+                      onClick={() => setKendalaCurrentPage((p) => Math.max(1, p - 1))}
+                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Sebelumnya</span>
+                    </button>
+                    <span className="px-2.5 font-bold text-slate-700 tabular-nums">
+                      {kendalaCurrentPage} / {kendalaTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={kendalaCurrentPage === kendalaTotalPages}
+                      onClick={() => setKendalaCurrentPage((p) => Math.min(kendalaTotalPages, p + 1))}
+                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <span>Berikutnya</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* =============================================================== */}
           {/* VIEW MODE PILLARS: KELOLA PILAR PRIORITAS                       */}
           {/* =============================================================== */}
@@ -2355,9 +2940,9 @@ export const CmsAdminView: React.FC = () => {
           {/* =============================================================== */}
           {(viewMode === 'create' || viewMode === 'edit') && (
             <div className="max-w-4xl mx-auto space-y-6">
-              {/* Form Navigation Tabs */}
+              {/* Form Navigation Tabs (3 Focused Tabs) */}
               <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setFormActiveTab('info')}
@@ -2372,6 +2957,18 @@ export const CmsAdminView: React.FC = () => {
 
                   <button
                     type="button"
+                    onClick={() => setFormActiveTab('rincian')}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formActiveTab === 'rincian'
+                        ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                    }`}
+                  >
+                    <span>2. Rincian Target &amp; Capaian</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setFormActiveTab('superset')}
                     className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       formActiveTab === 'superset'
@@ -2379,31 +2976,7 @@ export const CmsAdminView: React.FC = () => {
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
                     }`}
                   >
-                    <span>2. Tata Letak &amp; Superset</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormActiveTab('excel')}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      formActiveTab === 'excel'
-                        ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                    }`}
-                  >
-                    <span>3. Template &amp; Excel</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormActiveTab('kendala')}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      formActiveTab === 'kendala'
-                        ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
-                    }`}
-                  >
-                    <span>4. Isu &amp; Kendala</span>
+                    <span>3. Embed Superset</span>
                   </button>
                 </div>
               </div>
@@ -2412,7 +2985,7 @@ export const CmsAdminView: React.FC = () => {
                 {/* TAB 1: RINGKASAN & INFORMASI UTAMA */}
                 {formActiveTab === 'info' && (
                   <div className="space-y-6">
-                    {/* Identitas Program */}
+                    {/* Identitas Program & Pilar */}
                     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                       <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
                         <div>
@@ -2471,6 +3044,49 @@ export const CmsAdminView: React.FC = () => {
                         </div>
                       </div>
 
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                          Judul Indikator / Program <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={formData.title}
+                          onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
+                          placeholder="Contoh: Revitalisasi Satuan Pendidikan"
+                          className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Satuan Unit <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={formData.unit}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, unit: e.target.value }))}
+                            placeholder="Contoh: Satuan Pendidikan, Sekolah, Jiwa, %"
+                            className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            K/L Penanggung Jawab (PIC Pelaksana)
+                          </label>
+                          <input
+                            type="text"
+                            value={formData.picKementerian}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, picKementerian: e.target.value }))}
+                            placeholder="Contoh: Kemendikdasmen, Kemenag, Kementerian PUPR"
+                            className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                        </div>
+                      </div>
+
                       {/* Nomor Urut Pola Z */}
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -2499,247 +3115,102 @@ export const CmsAdminView: React.FC = () => {
                         </p>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          Judul Indikator / Program <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={formData.title}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
-                          placeholder="Contoh: Revitalisasi Satuan Pendidikan"
-                          className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          K/L Penanggung Jawab (PIC Pelaksana)
-                        </label>
-                        <input
-                          type="text"
-                          value={formData.picKementerian}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, picKementerian: e.target.value }))}
-                          placeholder="Contoh: Kemendikdasmen, Kemenag, Kementerian PUPR, Kemendagri"
-                          className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                        />
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('identitas')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {savingSection === 'identitas' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
+                              <span>Simpan Identitas</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
 
-                    {/* Metrik & Capaian Dashboard Ringkasan */}
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-100 pb-3 gap-2">
+                    {/* Metrik Kartu Depan Dashboard */}
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
+                      <div className="border-b border-slate-100 pb-3">
+                        <h2 className="text-sm font-bold text-slate-900">
+                          Metrik Kartu Depan Dashboard
+                        </h2>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Capaian realisasi dan target kinerja utama yang tampil pada kartu ringkasan dashboard depan.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <h2 className="text-sm font-bold text-slate-900">
-                            Metrik Kartu Depan Dashboard
-                          </h2>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Atur angka capaian realisasi, target sasaran, dan satuan unit yang tampil pada kartu ringkasan dashboard depan.
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Capaian Realisasi <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={capaianInput}
+                            onChange={(e) => handleCapaianInputChange(e.target.value)}
+                            placeholder="Contoh: 36.669 atau 45,7%"
+                            className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            Angka ribuan diformat titik otomatis; dapat diisi persen atau teks kualitatif.
                           </p>
                         </div>
 
-                        {/* Metric Type Selector */}
-                        <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
-                          <button
-                            type="button"
-                            onClick={() => setMetricType('number')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              metricType === 'number'
-                                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Angka / Jumlah
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setMetricType('percent')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              metricType === 'percent'
-                                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Persen (%)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setMetricType('text')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              metricType === 'text'
-                                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            Kualitatif
-                          </button>
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-xs font-bold text-slate-700">
+                              Target Kinerja <span className="text-rose-600">*</span>
+                            </label>
+                            {formLivePercentage !== null && (
+                              <span className="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 tabular-nums">
+                                {formLivePercentage}% Tercapai
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={targetInput}
+                            onChange={(e) => handleTargetInputChange(e.target.value)}
+                            placeholder="Contoh: 201.026 atau 100%"
+                            className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            Persentase capaian dihitung otomatis jika capaian dan target berupa angka.
+                          </p>
                         </div>
                       </div>
 
-                      {/* FORM FIELDS PER METRIC TYPE */}
-                      {metricType === 'number' && (
-                        <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Satuan Unit <span className="text-rose-600">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                value={formData.unit}
-                                onChange={(e) => setFormData((prev) => ({ ...prev, unit: e.target.value }))}
-                                placeholder="Contoh: Satuan Pendidikan, Sekolah, Jiwa"
-                                className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Tahun Target
-                              </label>
-                              <div className="relative">
-                                <select
-                                  value={targetYear}
-                                  onChange={(e) => setTargetYear(e.target.value)}
-                                  className="h-10 w-full pl-3.5 pr-10 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all appearance-none cursor-pointer"
-                                >
-                                  <option value="2025">Tahun 2025</option>
-                                  <option value="2026">Tahun 2026</option>
-                                  <option value="2027">Tahun 2027</option>
-                                  <option value="2028">Tahun 2028</option>
-                                  <option value="2029">Tahun 2029</option>
-                                </select>
-                                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Capaian Realisasi (Hanya Angka) <span className="text-rose-600">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                required
-                                value={numberCapaian}
-                                onChange={(e) => handleCapaianNumberChange(e.target.value)}
-                                placeholder="Contoh: 36.669"
-                                className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                              />
-                              <p className="text-[11px] text-slate-400 mt-1">
-                                Ketik angka, tanda titik otomatis ditambahkan saat mencapai ribuan.
-                              </p>
-                            </div>
-
-                            <div>
-                              <div className="flex items-center justify-between mb-1.5">
-                                <label className="text-xs font-bold text-slate-700">
-                                  Target Kinerja (Hanya Angka) <span className="text-rose-600">*</span>
-                                </label>
-                                {formLivePercentage !== null && (
-                                  <span className="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                                    {formLivePercentage}% Tercapai
-                                  </span>
-                                )}
-                              </div>
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                required
-                                value={numberTarget}
-                                onChange={(e) => handleTargetNumberChange(e.target.value)}
-                                placeholder="Contoh: 80.282"
-                                className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                              />
-                              <p className="text-[11px] text-slate-400 mt-1">
-                                Ketik angka target, format titik otomatis.
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {metricType === 'percent' && (
-                        <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Capaian Persentase (%) <span className="text-rose-600">*</span>
-                              </label>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  required
-                                  value={percentCapaian}
-                                  onChange={(e) => setPercentCapaian(e.target.value.replace(/[^0-9,.]/g, ''))}
-                                  placeholder="Contoh: 45,7 atau 75"
-                                  className="h-10 w-full pl-3.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                                  %
-                                </span>
-                              </div>
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Target Persentase (%) <span className="text-rose-600">*</span>
-                              </label>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  required
-                                  value={percentTarget}
-                                  onChange={(e) => setPercentTarget(e.target.value.replace(/[^0-9,.]/g, ''))}
-                                  placeholder="Contoh: 100"
-                                  className="h-10 w-full pl-3.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                                />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                                  %
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {metricType === 'text' && (
-                        <div className="space-y-4">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Status / Realisasi Berjalan <span className="text-rose-600">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                value={textCapaian}
-                                onChange={(e) => setTextCapaian(e.target.value)}
-                                placeholder="Contoh: — atau Dalam Proses Penyiapan"
-                                className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                Target Milestone / Jadwal <span className="text-rose-600">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                required
-                                value={textTarget}
-                                onChange={(e) => setTextTarget(e.target.value)}
-                                placeholder="Contoh: Peluncuran 1 Studio Pusat pada Nov 2026"
-                                className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      )}
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('metrik')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {savingSection === 'metrik' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
+                              <span>Simpan Metrik</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     {/* Judul & Deskripsi Program */}
@@ -2791,11 +3262,290 @@ export const CmsAdminView: React.FC = () => {
                           className="h-5 w-5 accent-[#4F83CC] rounded-md cursor-pointer"
                         />
                       </div>
+
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('deskripsi')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {savingSection === 'deskripsi' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
+                              <span>Simpan Deskripsi</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
 
-                {/* TAB 2: EMBED APACHE SUPERSET */}
+                {/* TAB 2: RINCIAN TARGET & CAPAIAN (TAHUNAN 2025–2029 & BULANAN) */}
+                {formActiveTab === 'rincian' && (
+                  <div className="space-y-6">
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div>
+                          <h2 className="text-sm font-bold text-slate-900">
+                            {rincianSubTab === 'tahunan'
+                              ? 'Tabel Rincian Tahunan (2025–2029)'
+                              : `Tabel Rincian Bulanan (${rincianMonthlyYear})`}
+                          </h2>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Sasaran Target dan Capaian RPJMN 2025–2029{formData.title ? ` • ${formData.title}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 self-start sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => setRincianSubTab('tahunan')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                              rincianSubTab === 'tahunan'
+                                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Tahunan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRincianSubTab('bulanan')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                              rincianSubTab === 'bulanan'
+                                ? 'bg-white text-blue-700 shadow-2xs font-extrabold'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Bulanan
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* SUB-TAB A: TAHUNAN 2025–2029 */}
+                      {rincianSubTab === 'tahunan' && (
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                              <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold">
+                                <th className="py-3 px-4 min-w-[180px]">Periode / Tahun</th>
+                                <th className="py-3 px-4 text-right min-w-[180px]">
+                                  Target ({formData.unit || 'Satuan'})
+                                </th>
+                                <th className="py-3 px-4 text-right min-w-[180px]">
+                                  Capaian ({formData.unit || 'Satuan'})
+                                </th>
+                                <th className="py-3 px-4 text-right min-w-[150px]">% Capaian</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 bg-white">
+                              {ANNUAL_YEARS.map((yr) => {
+                                const row = annualRows[yr] || { target: '', capaian: '' };
+                                const tNum = parseNumericMetric(row.target);
+                                const cNum = parseNumericMetric(row.capaian);
+                                const pct =
+                                  tNum !== null && cNum !== null && tNum > 0
+                                    ? Math.round((cNum / tNum) * 1000) / 10
+                                    : null;
+                                const isCurrentYear = yr === 2026;
+
+                                return (
+                                  <tr
+                                    key={yr}
+                                    className={isCurrentYear ? 'bg-blue-50/30' : 'hover:bg-slate-50/50'}
+                                  >
+                                    <td className="py-3 px-4 font-bold text-slate-900">
+                                      <div className="flex items-center gap-2">
+                                        <span>Tahun {yr}</span>
+                                        {isCurrentYear && (
+                                          <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 text-[10px] font-extrabold uppercase tracking-wide">
+                                            Tahun Berjalan
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-4">
+                                      <input
+                                        type="text"
+                                        aria-label={`Target Tahun ${yr}`}
+                                        value={row.target}
+                                        onChange={(e) => handleAnnualRowChange(yr, 'target', e.target.value)}
+                                        placeholder="—"
+                                        className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                                      />
+                                    </td>
+                                    <td className="py-2.5 px-4">
+                                      <input
+                                        type="text"
+                                        aria-label={`Capaian Tahun ${yr}`}
+                                        value={row.capaian}
+                                        onChange={(e) => handleAnnualRowChange(yr, 'capaian', e.target.value)}
+                                        placeholder="—"
+                                        className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                                      />
+                                    </td>
+                                    <td className="py-3 px-4 text-right tabular-nums">
+                                      {pct !== null ? (
+                                        <span
+                                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                            pct >= 100
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : pct >= 50
+                                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                                          }`}
+                                        >
+                                          <span>{pct}%</span>
+                                          {pct >= 100 && <span className="font-semibold">Melampaui Target</span>}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">—</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {/* SUB-TAB B: BULANAN (JAN–DES) */}
+                      {rincianSubTab === 'bulanan' && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <p className="text-[11px] text-slate-500">
+                              Isi capaian per bulan dan catatan pelaksanaan untuk tahun terpilih.
+                            </p>
+                            <div className="flex items-center gap-1.5">
+                              {ANNUAL_YEARS.map((yr) => (
+                                <button
+                                  key={yr}
+                                  type="button"
+                                  onClick={() => setRincianMonthlyYear(yr)}
+                                  className={`h-8 px-3 rounded-lg text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                                    rincianMonthlyYear === yr
+                                      ? 'bg-[#4F83CC] text-white shadow-2xs'
+                                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {yr}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="overflow-x-auto rounded-xl border border-slate-200">
+                            <table className="w-full text-left text-xs border-collapse">
+                              <thead>
+                                <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold">
+                                  <th className="py-3 px-4 min-w-[140px]">Bulan</th>
+                                  <th className="py-3 px-4 text-right min-w-[140px]">
+                                    Capaian ({formData.unit || 'Satuan'})
+                                  </th>
+                                  <th className="py-3 px-4 text-right min-w-[150px]">
+                                    Total Capaian
+                                  </th>
+                                  <th className="py-3 px-4 min-w-[220px]">Catatan Pelaksanaan</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 bg-white">
+                                {(monthlyRows[rincianMonthlyYear] || createEmptyMonthlyYear()).map((m) => (
+                                  <tr key={m.month} className="hover:bg-slate-50/50">
+                                    <td className="py-2.5 px-4 font-bold text-slate-900">
+                                      {m.monthName} {rincianMonthlyYear}
+                                    </td>
+                                    <td className="py-2 px-4">
+                                      <input
+                                        type="text"
+                                        aria-label={`Capaian ${m.monthName} ${rincianMonthlyYear}`}
+                                        value={m.capaianFormatted}
+                                        onChange={(e) =>
+                                          handleMonthlyRowChange(
+                                            rincianMonthlyYear,
+                                            m.month,
+                                            'capaianFormatted',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="—"
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-blue-600"
+                                      />
+                                    </td>
+                                    <td className="py-2 px-4">
+                                      <input
+                                        type="text"
+                                        aria-label={`Total Capaian ${m.monthName} ${rincianMonthlyYear}`}
+                                        value={m.totalCapaianFormatted || ''}
+                                        onChange={(e) =>
+                                          handleMonthlyRowChange(
+                                            rincianMonthlyYear,
+                                            m.month,
+                                            'totalCapaianFormatted',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="—"
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-blue-600"
+                                      />
+                                    </td>
+                                    <td className="py-2 px-4">
+                                      <input
+                                        type="text"
+                                        aria-label={`Catatan ${m.monthName} ${rincianMonthlyYear}`}
+                                        value={m.note || ''}
+                                        onChange={(e) =>
+                                          handleMonthlyRowChange(
+                                            rincianMonthlyYear,
+                                            m.month,
+                                            'note',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="Opsional..."
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-blue-600"
+                                      />
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('rincian')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          {savingSection === 'rincian' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
+                              <span>Simpan Rincian</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 3: EMBED APACHE SUPERSET */}
                 {formActiveTab === 'superset' && (
                   <div className="space-y-6">
                     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-6">
@@ -2902,330 +3652,27 @@ export const CmsAdminView: React.FC = () => {
                           </div>
                         )}
                       </div>
-                    </div>
-                  </div>
-                )}
 
-                {/* TAB 3: TEMPLATE & DATA EXCEL */}
-                {formActiveTab === 'excel' && (
-                  <div className="space-y-6">
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                        <div>
-                          <h2 className="text-sm font-bold text-slate-900">
-                            Template &amp; Data Matriks Excel
-                          </h2>
-                          <p className="text-[11px] text-slate-600 mt-0.5">
-                            Kelola berbagai section tabel data indikator. Superadmin dapat mengunggah file template Excel, mengunduh template untuk diisi, dan mengunggah data hasil isian.
-                          </p>
-                        </div>
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
                         <button
                           type="button"
-                          onClick={handleAddExcelTableSection}
-                          className="h-8 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto shrink-0"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('superset')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Tambah Section Tabel Excel</span>
+                          {savingSection === 'superset' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
+                              <span>Simpan Embed</span>
+                            </>
+                          )}
                         </button>
                       </div>
-
-                      {/* Sections List */}
-                      <div className="space-y-6 pt-2">
-                        {customExcelTables.map((sec, secIdx) => (
-                          <div
-                            key={sec.id || secIdx}
-                            className="p-5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-5"
-                          >
-                            {/* Section Header */}
-                            <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center">
-                                  #{secIdx + 1}
-                                </span>
-                                <h3 className="text-xs font-bold text-slate-900">
-                                  {sec.title || `Section Tabel #${secIdx + 1}`}
-                                </h3>
-                              </div>
-
-                              {customExcelTables.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveExcelTableSection(secIdx)}
-                                  className="h-7 px-2.5 rounded-lg text-rose-600 hover:text-rose-800 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                  <span>Hapus Section</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {/* Section Title & Description */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                  Judul Section / Tabel <span className="text-rose-600">*</span>
-                                </label>
-                                <input
-                                  type="text"
-                                  required
-                                  value={sec.title}
-                                  onChange={(e) => handleUpdateSectionTitle(secIdx, e.target.value)}
-                                  placeholder="Contoh: Matriks Revitalisasi Sekolah dan Madrasah"
-                                  className="h-9 w-full px-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-hidden focus:border-[#4F83CC]"
-                                />
-                              </div>
-
-                              <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1">
-                                  Keterangan / Deskripsi Tabel
-                                </label>
-                                <input
-                                  type="text"
-                                  value={sec.description || ''}
-                                  onChange={(e) => handleUpdateSectionDesc(secIdx, e.target.value)}
-                                  placeholder="Contoh: Rincian kebutuhan dan indikasi data khusus"
-                                  className="h-9 w-full px-3 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-hidden focus:border-[#4F83CC]"
-                                />
-                              </div>
-                            </div>
-
-                            {/* Template File & Download/Upload Controls */}
-                            <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div>
-                                  <div className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                                    <span>File Template Excel:</span>
-                                    {sec.templateFileName ? (
-                                      <span className="font-mono text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md font-bold">
-                                        {sec.templateFileName}
-                                      </span>
-                                    ) : (
-                                      <span className="text-[11px] text-slate-500 font-medium">
-                                        Template Standar Revitalisasi
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 mt-0.5">
-                                    Superadmin dapat mengunggah file template kustom (.xlsx / .csv) atau menggunakan template standar.
-                                  </p>
-                                </div>
-
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  {/* Download Template Button */}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDownloadSectionTemplate(secIdx)}
-                                    className="h-8 px-3 rounded-lg bg-[#70ad47] hover:bg-[#5f933c] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
-                                  >
-                                    <Download className="w-3.5 h-3.5" />
-                                    <span>Unduh Template</span>
-                                  </button>
-
-                                  {/* Upload Custom Template File */}
-                                  <label className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200">
-                                    <UploadCloud className="w-3.5 h-3.5" />
-                                    <span>Unggah Template Baru</span>
-                                    <input
-                                      type="file"
-                                      accept=".csv,.xlsx,.xls,.txt"
-                                      onChange={(e) => handleUploadTemplateFile(secIdx, e)}
-                                      className="hidden"
-                                    />
-                                  </label>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Upload Data Hasil Isian Dropzone */}
-                            <div className="space-y-3">
-                              <label className="text-xs font-bold text-slate-800 block">
-                                Unggah File Data Terisi (.csv / .xlsx):
-                              </label>
-                              <div className="relative border-2 border-dashed border-emerald-300 hover:border-emerald-500 rounded-xl p-5 bg-emerald-50/20 text-center transition-colors cursor-pointer">
-                                <input
-                                  type="file"
-                                  accept=".csv,.xlsx,.xls,.txt"
-                                  onChange={(e) => handleUploadDataFile(secIdx, e)}
-                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                />
-                                <div className="flex flex-col items-center justify-center gap-1.5 pointer-events-none">
-                                  <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                                    <UploadCloud className="w-4 h-4" />
-                                  </div>
-                                  <div className="text-xs font-bold text-slate-800">
-                                    Klik atau seret file CSV/Excel hasil isian template ke sini
-                                  </div>
-                                  <div className="text-[11px] text-slate-500">
-                                    Format didukung: CSV UTF-8 atau Excel (.xlsx)
-                                  </div>
-                                </div>
-                              </div>
-
-                              {excelUploadFeedbackMap[secIdx] && (
-                                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800 flex items-center gap-2">
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                                  <span>{excelUploadFeedbackMap[secIdx]}</span>
-                                </div>
-                              )}
-
-                              {/* Data Preview */}
-                              {sec.rows && sec.rows.length > 0 && (
-                                <div className="space-y-2 pt-2">
-                                  <div className="flex items-center justify-between flex-wrap gap-2">
-                                    <span className="text-xs font-bold text-slate-800">
-                                      Pratinjau Data ({sec.rows.length} baris):
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleClearSectionData(secIdx)}
-                                      className="h-7 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>Kosongkan Data Tabel</span>
-                                    </button>
-                                  </div>
-
-                                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                                    <table className="w-full text-left text-xs border-collapse">
-                                      <thead>
-                                        <tr className="bg-[#70ad47] text-white font-extrabold">
-                                          {sec.columns?.map((c, i) => (
-                                            <th key={c.id || i} className="py-2.5 px-3 border-r border-[#86bc61]/40 last:border-r-0">
-                                              {c.label || c.name}
-                                            </th>
-                                          ))}
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-slate-200 bg-white">
-                                        {sec.rows.slice(0, 5).map((row, rIdx) => (
-                                          <tr key={rIdx} className={rIdx === 0 ? 'bg-[#f4f9f0]' : ''}>
-                                            {sec.columns?.map((c, cIdx) => (
-                                              <td key={c.id || cIdx} className="py-2 px-3 align-top whitespace-pre-line border-r border-slate-200/70 last:border-r-0 text-slate-800">
-                                                {row[c.key] || (c.label ? row[c.label] : '') || '—'}
-                                              </td>
-                                            ))}
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                  {sec.rows.length > 5 && (
-                                    <p className="text-[11px] text-slate-400 italic">
-                                      Menampilkan 5 baris pertama dari total {sec.rows.length} baris data.
-                                    </p>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Add another section button at bottom */}
-                      <div className="pt-2 flex justify-center">
-                        <button
-                          type="button"
-                          onClick={handleAddExcelTableSection}
-                          className="h-9 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>+ Tambah Section Tabel Excel Baru</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 4: ISU & KENDALA LAPANGAN */}
-                {formActiveTab === 'kendala' && (
-                  <div className="space-y-6">
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <div>
-                          <h2 className="text-sm font-bold text-slate-900">
-                            Kendala &amp; Catatan Pelaksanaan (Isu Strategis)
-                          </h2>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Daftar isu strategis dan kendala lapangan. Tarik dan geser (drag &amp; drop) untuk mengatur urutan prioritas kendala.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={openAddKendalaModal}
-                          className="h-8 px-3 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Tambah Kendala</span>
-                        </button>
-                      </div>
-
-                      {kendalaList.length === 0 ? (
-                        <div className="p-8 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-500 space-y-1">
-                          <p className="font-bold text-slate-700">Belum ada kendala yang dicatat</p>
-                          <p>Klik tombol <strong>+ Tambah Kendala</strong> untuk menambahkan isu pelaksanaan melalui popup dialog.</p>
-                        </div>
-                      ) : (
-                        <div className="space-y-3">
-                          {kendalaList.map((k, idx) => (
-                            <div
-                              key={k.id || idx}
-                              draggable
-                              onDragStart={(e) => handleKendalaDragStart(e, idx)}
-                              onDragOver={(e) => handleKendalaDragOver(e, idx)}
-                              onDrop={(e) => handleKendalaDrop(e, idx)}
-                              onDragEnd={handleKendalaDragEnd}
-                              className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all cursor-grab active:cursor-grabbing ${
-                                draggedKendalaIndex === idx
-                                  ? 'opacity-40 bg-blue-50/60'
-                                  : dragOverKendalaIndex === idx
-                                  ? 'bg-blue-50/80 border-blue-500 ring-1 ring-blue-500'
-                                  : 'bg-white border-slate-200 shadow-2xs hover:border-slate-300'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3 select-none min-w-0">
-                                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
-                                <span className="w-6 h-6 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
-                                  #{idx + 1}
-                                </span>
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-xs font-bold text-slate-900 truncate">
-                                      {k.title}
-                                    </span>
-                                    {k.klTerkait && (
-                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100">
-                                        {k.klTerkait}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 line-clamp-1">
-                                    {k.kendala}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditKendalaModal(idx)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                                  title="Edit Kendala"
-                                >
-                                  <Pencil className="h-3.5 w-3.5 stroke-[2]" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveKendala(idx)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                                  title="Hapus Kendala"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}
@@ -3233,7 +3680,7 @@ export const CmsAdminView: React.FC = () => {
                 {/* Form Action & Step Navigation Footer */}
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
                   <div className="flex items-center gap-2 flex-wrap">
-                    {formActiveTab === 'superset' && (
+                    {formActiveTab === 'rincian' && (
                       <button
                         type="button"
                         onClick={() => setFormActiveTab('info')}
@@ -3242,49 +3689,31 @@ export const CmsAdminView: React.FC = () => {
                         ← Kembali ke Ringkasan
                       </button>
                     )}
-                    {formActiveTab === 'excel' && (
+                    {formActiveTab === 'superset' && (
                       <button
                         type="button"
-                        onClick={() => setFormActiveTab('superset')}
+                        onClick={() => setFormActiveTab('rincian')}
                         className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
                       >
-                        ← Kembali ke Embed Superset
-                      </button>
-                    )}
-                    {formActiveTab === 'kendala' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('excel')}
-                        className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        ← Kembali ke Data Excel &amp; Peta
+                        ← Kembali ke Rincian Target
                       </button>
                     )}
                     {formActiveTab === 'info' && (
+                      <button
+                        type="button"
+                        onClick={() => setFormActiveTab('rincian')}
+                        className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
+                      >
+                        Lanjut ke Rincian Target &amp; Capaian →
+                      </button>
+                    )}
+                    {formActiveTab === 'rincian' && (
                       <button
                         type="button"
                         onClick={() => setFormActiveTab('superset')}
                         className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
                       >
                         Lanjut ke Embed Superset →
-                      </button>
-                    )}
-                    {formActiveTab === 'superset' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('excel')}
-                        className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        Lanjut ke Template &amp; Data Excel →
-                      </button>
-                    )}
-                    {formActiveTab === 'excel' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('kendala')}
-                        className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        Lanjut ke Isu &amp; Kendala →
                       </button>
                     )}
                   </div>
@@ -3295,26 +3724,28 @@ export const CmsAdminView: React.FC = () => {
                       onClick={() => setViewMode('list')}
                       className="h-10 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
                     >
-                      Batal
+                      {viewMode === 'edit' ? 'Kembali ke Daftar' : 'Batal'}
                     </button>
 
-                    <button
-                      type="submit"
-                      disabled={isSaving}
-                      className="h-10 px-6 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      {isSaving ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          <span>Menyimpan ke Database...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Check className="h-4 w-4 stroke-[2]" />
-                          <span>Simpan Indikator &amp; Detail Program</span>
-                        </>
-                      )}
-                    </button>
+                    {viewMode === 'create' && (
+                      <button
+                        type="submit"
+                        disabled={isSaving || savingSection !== null}
+                        className="h-10 px-6 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        {isSaving ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Menyimpan...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-4 w-4 stroke-[2]" />
+                            <span>Buat Program Baru</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </form>
@@ -3996,17 +4427,17 @@ export const CmsAdminView: React.FC = () => {
         </div>
       )}
 
-      {/* KENDALA MANAGEMENT MODAL (CREATE / EDIT KENDALA) */}
+      {/* KENDALA MANAGEMENT MODAL (CREATE / EDIT KENDALA WITH PROGRAM ASSIGNMENT) */}
       {isKendalaModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  {editingKendalaIndex !== null ? 'Edit Kendala Pelaksanaan' : 'Tambah Kendala Baru'}
+                  {editingKendalaSource !== null ? 'Edit Isu & Kendala' : 'Tambah Isu & Kendala Baru'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Isi rincian kendala dan rekomendasi tindak lanjut orkestrasi PMK.
+                  Pilih program PKPN tujuan dan isi rincian kendala beserta tindak lanjut.
                 </p>
               </div>
               <button
@@ -4018,7 +4449,77 @@ export const CmsAdminView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveKendalaModal} className="p-6 space-y-4">
+            <form onSubmit={handleSaveKendalaModal} className="p-6 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Pilar <span className="text-rose-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={kendalaModalPillarId}
+                      onChange={(e) => {
+                        const nextPillar = e.target.value;
+                        setKendalaModalPillarId(nextPillar);
+                        const matching = cards
+                          .filter((c) => c.pillarId === nextPillar)
+                          .sort((a, b) => (a.category === 'PKPN' && b.category !== 'PKPN' ? -1 : 0));
+                        setKendalaModalProgramId(matching[0]?.id || '');
+                        if (!editingKendalaSource && !kendalaFormData.klTerkait && matching[0]?.picKementerian) {
+                          setKendalaFormData((prev) => ({
+                            ...prev,
+                            klTerkait: matching[0].picKementerian || '',
+                          }));
+                        }
+                      }}
+                      className="h-10 w-full pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] appearance-none cursor-pointer"
+                    >
+                      {pillars.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    Program PKPN <span className="text-rose-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <select
+                      required
+                      value={kendalaModalProgramId}
+                      onChange={(e) => {
+                        const nextProgId = e.target.value;
+                        setKendalaModalProgramId(nextProgId);
+                        const prog = cards.find((c) => c.id === nextProgId);
+                        if (!editingKendalaSource && !kendalaFormData.klTerkait && prog?.picKementerian) {
+                          setKendalaFormData((prev) => ({
+                            ...prev,
+                            klTerkait: prog.picKementerian || '',
+                          }));
+                        }
+                      }}
+                      className="h-10 w-full pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] appearance-none cursor-pointer"
+                    >
+                      {modalAvailablePrograms.length === 0 ? (
+                        <option value="">Belum ada program di pilar ini</option>
+                      ) : (
+                        modalAvailablePrograms.map((prog) => (
+                          <option key={prog.id} value={prog.id}>
+                            {prog.title} ({prog.category})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
                   Ringkasan / Judul Kendala <span className="text-rose-600">*</span>
@@ -4083,10 +4584,20 @@ export const CmsAdminView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                  disabled={isSavingKendala}
+                  className="h-10 px-5 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] disabled:bg-slate-300 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                 >
-                  <Check className="h-4 w-4" />
-                  <span>Simpan Kendala</span>
+                  {isSavingKendala ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" />
+                      <span>Simpan Kendala</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

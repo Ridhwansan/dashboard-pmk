@@ -134,7 +134,11 @@ export const KesehatanDetailView: React.FC<KesehatanDetailViewProps> = ({
           status: selectedCard.status,
           subtext: selectedCard.subtext || baseline.subtext,
           kendalaList: (selectedCard.kendalaList as KendalaDetailItem[]) || baseline.kendalaList,
-          monthlyData: (selectedCard.monthlyData as Record<number, MonthlyDataPoint[]>) || baseline.monthlyData,
+          annualTargets: (selectedCard.annualTargets as Record<string | number, { target?: string; capaian?: string }>) || undefined,
+          monthlyData:
+            selectedCard.monthlyData && Object.keys(selectedCard.monthlyData as Record<string, unknown>).length > 0
+              ? (selectedCard.monthlyData as Record<number, MonthlyDataPoint[]>)
+              : baseline.monthlyData,
           updateLogs: (selectedCard.updateLogs as DataUpdateLogItem[]) || baseline.updateLogs,
           supersetEmbed: selectedCard.supersetEmbed || baseline.supersetEmbed,
           customExcelTable: selectedCard.customExcelTable || baseline.customExcelTable,

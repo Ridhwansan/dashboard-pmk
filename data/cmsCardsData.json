@@ -5,11 +5,11 @@
     "pillarId": "pendidikan",
     "category": "PKPN",
     "title": "Revitalisasi Satuan Pendidikan",
-    "value": "36.669",
+    "value": "2.323",
     "unit": "Satuan Pendidikan",
     "status": "Realisasi 2026",
     "target": "Target 2026: 2.026 Satuan Pendidikan",
-    "percent": 1809.9,
+    "percent": 114.7,
     "subtext": "Pemantauan Rehabilitasi & Standardisasi Sarpras Sekolah",
     "description": "Program peningkatan kualitas dan kelayakan sarana-prasarana sekolah melalui rehabilitasi dan pembangunan fasilitas pendidikan untuk mendukung pemerataan akses dan mutu pembelajaran.",
     "picKementerian": "Kemendikdasmen, Kemenag, Kementerian PUPR, Kemendagri",
@@ -522,7 +522,7 @@
       },
       "2026": {
         "target": "202.680.282",
-        "capaian": "36.669"
+        "capaian": "2.323"
       },
       "2027": {
         "target": "",

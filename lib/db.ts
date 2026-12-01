@@ -601,6 +601,7 @@ export async function updateCard(
     try {
       const updatePayload: Record<string, unknown> = {
         pillarId: updated.pillarId,
+        category: updated.category,
         title: updated.title,
         value: updated.value,
         unit: updated.unit || '',

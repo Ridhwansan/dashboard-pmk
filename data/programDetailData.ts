@@ -68,6 +68,7 @@ export interface ProgramDetailData {
   kendala?: string;
   tindakLanjut?: string;
   kendalaList?: KendalaDetailItem[];
+  annualTargets?: Record<string | number, { target?: string; capaian?: string }>;
   monthlyData: Record<number, MonthlyDataPoint[]>;
   updateLogs?: DataUpdateLogItem[];
   supersetEmbed?: SupersetEmbedConfig;
