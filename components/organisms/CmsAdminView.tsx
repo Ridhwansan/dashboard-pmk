@@ -24,6 +24,9 @@ import {
   ChevronRight,
   ChevronLeft,
   ChevronDown,
+  ChevronUp,
+  Database,
+  Upload,
   Users,
   Percent,
   FileText,
@@ -33,6 +36,7 @@ import {
   CheckCheck,
   GripVertical,
   AlertTriangle,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   CmsCardItem,
@@ -51,6 +55,8 @@ import {
 } from '@/data/programDetailData';
 import { getIndicatorAnnualRow } from '@/data/pillarAgregatData';
 import { ExecutivePdfButton } from '@/components/molecules/ExecutivePdfButton';
+import { CmsBencanaManager } from './CmsBencanaManager';
+import { CmsSupportingDataManager } from './CmsSupportingDataManager';
 
 export type PillarTab = 'all' | string;
 export type CategoryFilter = 'all' | 'PKPN' | 'Isu Strategis' | 'RPJMN';
@@ -62,7 +68,10 @@ export type CmsViewMode =
   | 'users'
   | 'pdf-settings'
   | 'pillars'
-  | 'kendala';
+  | 'kendala'
+  | 'bencana'
+  | 'supporting-list'
+  | 'supporting-upload';
 
 const ANNUAL_YEARS = [2025, 2026, 2027, 2028, 2029] as const;
 
@@ -1204,6 +1213,38 @@ export const CmsAdminView: React.FC = () => {
     setDragOverKendalaItem(null);
   };
 
+  const handleMoveKendalaOrder = async (
+    cardId: string,
+    index: number,
+    direction: 'up' | 'down'
+  ) => {
+    const card = cards.find((c) => c.id === cardId);
+    if (!card || !Array.isArray(card.kendalaList)) return;
+    const list = [...(card.kendalaList as KendalaDetailItem[])];
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+
+    const [moved] = list.splice(index, 1);
+    list.splice(targetIdx, 0, moved);
+
+    const optimisticCards = cards.map((c) =>
+      c.id === cardId ? { ...c, kendalaList: list } : c
+    );
+    setCards(optimisticCards);
+    setClientCardsCache(optimisticCards);
+
+    try {
+      const saved = await persistCardKendalaList(cardId, list);
+      const synced = cards.map((c) => (c.id === cardId ? saved : c));
+      setCards(synced);
+      setClientCardsCache(synced);
+      showToast(`Urutan kendala pada "${card.title}" diperbarui ke #${targetIdx + 1}.`);
+    } catch {
+      fetchAllCards();
+      alert('Gagal menyimpan perubahan urutan kendala.');
+    }
+  };
+
   // ---------------------------------------------------------------------------
   // Pillar CRUD Handlers
   // ---------------------------------------------------------------------------
@@ -1524,7 +1565,7 @@ export const CmsAdminView: React.FC = () => {
       const cleanedMonthlyData = buildCleanedMonthlyData();
       patch = {
         annualTargets: annualRows,
-        ...(Object.keys(cleanedMonthlyData).length > 0 ? { monthlyData: cleanedMonthlyData } : {}),
+        monthlyData: cleanedMonthlyData,
       };
       sectionLabel = 'Rincian target & capaian';
     } else if (section === 'superset') {
@@ -1584,7 +1625,7 @@ export const CmsAdminView: React.FC = () => {
       status: formData.status || 'Realisasi 2026',
       ...metricFields,
       annualTargets: annualRows,
-      ...(Object.keys(cleanedMonthlyData).length > 0 ? { monthlyData: cleanedMonthlyData } : {}),
+      monthlyData: cleanedMonthlyData,
       supersetEmbed: {
         ...supersetEmbed,
         widthPercent: 100,
@@ -1851,6 +1892,51 @@ export const CmsAdminView: React.FC = () => {
     setDragOverCardId(null);
   };
 
+  const handleMoveCardOrder = async (cardId: string, direction: 'up' | 'down') => {
+    const currentIdx = filteredCards.findIndex((c) => c.id === cardId);
+    if (currentIdx === -1) return;
+    const targetIdx = direction === 'up' ? currentIdx - 1 : currentIdx + 1;
+    if (targetIdx < 0 || targetIdx >= filteredCards.length) return;
+
+    const movedCard = filteredCards[currentIdx];
+    const reordered = [...filteredCards];
+    reordered.splice(currentIdx, 1);
+    reordered.splice(targetIdx, 0, movedCard);
+
+    const orderUpdates: { id: string; order: number }[] = [];
+    const updatedCards = cards.map((c) => {
+      const foundIdx = reordered.findIndex((r) => r.id === c.id);
+      if (foundIdx !== -1) {
+        const newOrder = foundIdx + 1;
+        if (c.order !== newOrder) {
+          orderUpdates.push({ id: c.id, order: newOrder });
+        }
+        return { ...c, order: newOrder };
+      }
+      return c;
+    });
+
+    setCards(updatedCards);
+    setClientCardsCache(updatedCards);
+
+    try {
+      const res = await fetch('/api/cards/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: orderUpdates.length > 0 ? orderUpdates : [{ id: movedCard.id, order: targetIdx + 1 }],
+        }),
+      });
+      if (res.ok) {
+        showToast(`Urutan "${movedCard.title}" dipindah ke posisi #${targetIdx + 1}`);
+      } else {
+        fetchAllCards();
+      }
+    } catch {
+      fetchAllCards();
+    }
+  };
+
   // Filtered Cards for PDF Settings
   const pdfFilteredCards = useMemo(() => {
     return cards.filter((card) => {
@@ -2004,6 +2090,62 @@ export const CmsAdminView: React.FC = () => {
                 {allKendalaRows.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('bencana');
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'bencana'
+                  ? 'bg-[#4F83CC] text-white shadow-xs font-bold'
+                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert className="h-4 w-4 shrink-0 stroke-[1.75]" />
+                <span>Pengkinian Bencana</span>
+              </div>
+            </button>
+          </div>
+
+          <div className="space-y-1 pt-4 border-t border-slate-800/80">
+            <div className="px-3 py-1 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              Data Pendukung
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('supporting-list');
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'supporting-list'
+                  ? 'bg-[#4F83CC] text-white shadow-xs font-bold'
+                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              }`}
+            >
+              <Database className="h-4 w-4 shrink-0 stroke-[1.75]" />
+              <span>Daftar Data Pendukung</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('supporting-upload');
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'supporting-upload'
+                  ? 'bg-[#4F83CC] text-white shadow-xs font-bold'
+                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              }`}
+            >
+              <Upload className="h-4 w-4 shrink-0 stroke-[1.75]" />
+              <span>Upload Data Pendukung</span>
+            </button>
           </div>
 
           {/* Group 2: Konfigurasi */}
@@ -2068,7 +2210,7 @@ export const CmsAdminView: React.FC = () => {
             </div>
 
             <Link
-              href="/dashboard/eksekutif?view=ikhtisar"
+              href="/dashboard?view=ikhtisar"
               className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800/80 hover:text-white transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
@@ -2082,7 +2224,7 @@ export const CmsAdminView: React.FC = () => {
               type="button"
               onClick={async () => {
                 await logout();
-                router.push('/login');
+                router.push('/admin');
               }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 transition-colors cursor-pointer"
             >
@@ -2117,6 +2259,12 @@ export const CmsAdminView: React.FC = () => {
                   ? 'Kelola Pilar'
                   : viewMode === 'kendala'
                   ? 'Isu & Kendala'
+                  : viewMode === 'bencana'
+                  ? 'Pengkinian Bencana'
+                  : viewMode === 'supporting-list'
+                  ? 'Daftar Data Pendukung'
+                  : viewMode === 'supporting-upload'
+                  ? 'Upload Data Pendukung'
                   : viewMode === 'users'
                   ? 'Manajemen Pengguna'
                   : viewMode === 'create'
@@ -2137,6 +2285,12 @@ export const CmsAdminView: React.FC = () => {
                 ? 'Kelola Pilar Prioritas'
                 : viewMode === 'kendala'
                 ? `Kelola Isu & Kendala (${filteredKendalaRows.length})`
+                : viewMode === 'bencana'
+                ? 'Kelola Pengkinian Data Bencana'
+                : viewMode === 'supporting-list'
+                ? 'Daftar Data Pendukung'
+                : viewMode === 'supporting-upload'
+                ? 'Upload Data Pendukung'
                 : viewMode === 'users'
                 ? 'Kelola Akun & Hak Akses Pengguna'
                 : viewMode === 'create'
@@ -2152,13 +2306,23 @@ export const CmsAdminView: React.FC = () => {
             )}
             {viewMode === 'kendala' && (
               <p className="text-xs text-slate-500 font-normal mt-0.5">
-                Kelola isu pelaksanaan lintas program PKPN, filter berdasarkan pilar, dan atur urutan kendala per program.
+                {kendalaProgramFilter === 'all'
+                  ? 'Pilih satu program tertentu untuk mengatur urutan kendala di dalam program tersebut.'
+                  : 'Gunakan tombol panah atau drag & drop untuk mengatur urutan kendala pada program terpilih.'}
+              </p>
+            )}
+
+            {viewMode === 'supporting-upload' && (
+              <p className="text-xs text-slate-500 font-normal mt-0.5">
+                Pilih tabel, unduh templatenya, isi, lalu unggah. Setiap upload disimpan sebagai data baru; dashboard memakai upload terakhir.
               </p>
             )}
 
             {viewMode === 'list' && (
               <p className="text-xs text-slate-500 font-normal mt-0.5">
-                Tarik baris tabel (drag &amp; drop) untuk mengatur urutan tampilan kartu di dashboard.
+                {selectedPillar === 'all'
+                  ? 'Pilih satu pilar pada dropdown filter untuk mengatur urutan tampilan kartu di dashboard.'
+                  : 'Gunakan tombol panah atau drag & drop untuk mengatur urutan tampilan kartu di dashboard.'}
               </p>
             )}
           </div>
@@ -2169,9 +2333,9 @@ export const CmsAdminView: React.FC = () => {
               <button
                 type="button"
                 onClick={openCreatePillarModal}
-                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
               >
-                <Plus className="h-4 w-4 stroke-[2]" />
+                <Plus className="h-4 w-4 shrink-0 stroke-[2]" />
                 <span>Tambah Pilar Baru</span>
               </button>
             )}
@@ -2180,30 +2344,31 @@ export const CmsAdminView: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddKendalaModal}
-                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
               >
-                <Plus className="h-4 w-4 stroke-[2]" />
+                <Plus className="h-4 w-4 shrink-0 stroke-[2]" />
                 <span>Tambah Isu / Kendala</span>
               </button>
             )}
+
             {viewMode === 'list' && (
               <>
                 <button
                   type="button"
                   onClick={handleResetDefault}
                   title="Sinkronisasi ulang jika data terhapus atau kosong"
-                  className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-2xs transition-colors"
+                  className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-2xs transition-colors"
                 >
-                  <RotateCcw className="h-4 w-4 text-slate-500 stroke-[1.75]" />
+                  <RotateCcw className="h-4 w-4 shrink-0 text-slate-500 stroke-[1.75]" />
                   <span>Sinkronisasi Data Master</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={openCreateView}
-                  className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+                  className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
                 >
-                  <Plus className="h-4 w-4 stroke-[2]" />
+                  <Plus className="h-4 w-4 shrink-0 stroke-[2]" />
                   <span>Tambah Indikator Baru</span>
                 </button>
               </>
@@ -2215,21 +2380,21 @@ export const CmsAdminView: React.FC = () => {
                   type="button"
                   disabled={isApplyingPdfSettings}
                   onClick={handleApplyPdfSettings}
-                  className={`h-10 px-4 rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-all ${
+                  className={`h-10 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors ${
                     isPdfDirty
-                      ? 'bg-blue-600 hover:bg-blue-700 text-white ring-2 ring-blue-400 ring-offset-2 animate-pulse'
+                      ? 'bg-[#4F83CC] hover:bg-[#3f72bb] text-white ring-2 ring-[#4F83CC]/40 ring-offset-1'
                       : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   } disabled:opacity-50`}
                   title="Terapkan dan simpan semua perubahan ke database & dokumen unduhan PDF"
                 >
                   {isApplyingPdfSettings ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                       <span>Menerapkan...</span>
                     </>
                   ) : (
                     <>
-                      <CheckCheck className="h-4 w-4 stroke-[2.5]" />
+                      <CheckCheck className="h-4 w-4 shrink-0 stroke-[2.25]" />
                       <span>{isPdfDirty ? 'Terapkan Perubahan' : 'Terapkan Pengaturan Unduhan'}</span>
                     </>
                   )}
@@ -2243,9 +2408,9 @@ export const CmsAdminView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
-                  className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-2xs transition-colors"
+                  className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-2xs transition-colors"
                 >
-                  <ArrowLeft className="h-4 w-4 stroke-[1.75]" />
+                  <ArrowLeft className="h-4 w-4 shrink-0 stroke-[1.75]" />
                   <span>Kembali ke Daftar</span>
                 </button>
               </div>
@@ -2255,9 +2420,9 @@ export const CmsAdminView: React.FC = () => {
               <button
                 type="button"
                 onClick={openCreateUserModal}
-                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer transition-colors"
+                className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
               >
-                <UserPlus className="h-4 w-4" />
+                <UserPlus className="h-4 w-4 shrink-0" />
                 <span>Tambah Pengguna Baru</span>
               </button>
             )}
@@ -2266,9 +2431,9 @@ export const CmsAdminView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-2xs transition-colors"
+                className="h-10 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-2xs transition-colors"
               >
-                <ArrowLeft className="h-4 w-4 stroke-[1.75]" />
+                <ArrowLeft className="h-4 w-4 shrink-0 stroke-[1.75]" />
                 <span>Kembali ke Daftar</span>
               </button>
             )}
@@ -2353,7 +2518,9 @@ export const CmsAdminView: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                      <th className="py-3 px-4 w-16 text-center">Urut</th>
+                      <th className="py-3 px-4 w-24 text-center">
+                        {kendalaProgramFilter !== 'all' && !kendalaSearchQuery.trim() ? 'Urutan' : 'No'}
+                      </th>
                       <th className="py-3 px-4 min-w-[260px]">Isu &amp; Kendala</th>
                       <th className="py-3 px-4 min-w-[210px]">Program PKPN &amp; Pilar</th>
                       <th className="py-3 px-4 min-w-[140px]">K/L Terkait</th>
@@ -2370,23 +2537,46 @@ export const CmsAdminView: React.FC = () => {
                         </td>
                       </tr>
                     ) : (
-                      paginatedKendalaRows.map((row) => {
+                      paginatedKendalaRows.map((row, localIdx) => {
+                        const canReorderKendala =
+                          kendalaProgramFilter !== 'all' && !kendalaSearchQuery.trim();
+                        const globalRowNumber = (kendalaCurrentPage - 1) * itemsPerPage + localIdx + 1;
+                        const parentCard = cards.find((c) => c.id === row.cardId);
+                        const totalInCard = Array.isArray(parentCard?.kendalaList)
+                          ? parentCard.kendalaList.length
+                          : 1;
                         const isDragging =
+                          canReorderKendala &&
                           draggedKendalaItem?.cardId === row.cardId &&
                           draggedKendalaItem?.index === row.indexInCard;
                         const isDragOver =
+                          canReorderKendala &&
                           dragOverKendalaItem?.cardId === row.cardId &&
                           dragOverKendalaItem?.index === row.indexInCard;
 
                         return (
                           <tr
                             key={row.rowKey}
-                            draggable
-                            onDragStart={(e) => handleKendalaDragStart(e, row.cardId, row.indexInCard)}
-                            onDragOver={(e) => handleKendalaDragOver(e, row.cardId, row.indexInCard)}
-                            onDrop={(e) => handleKendalaDrop(e, row.cardId, row.indexInCard)}
-                            onDragEnd={handleKendalaDragEnd}
-                            className={`transition-colors cursor-grab active:cursor-grabbing ${
+                            draggable={canReorderKendala}
+                            onDragStart={
+                              canReorderKendala
+                                ? (e) => handleKendalaDragStart(e, row.cardId, row.indexInCard)
+                                : undefined
+                            }
+                            onDragOver={
+                              canReorderKendala
+                                ? (e) => handleKendalaDragOver(e, row.cardId, row.indexInCard)
+                                : undefined
+                            }
+                            onDrop={
+                              canReorderKendala
+                                ? (e) => handleKendalaDrop(e, row.cardId, row.indexInCard)
+                                : undefined
+                            }
+                            onDragEnd={canReorderKendala ? handleKendalaDragEnd : undefined}
+                            className={`transition-colors ${
+                              canReorderKendala ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${
                               isDragging
                                 ? 'opacity-40 bg-blue-50/60'
                                 : isDragOver
@@ -2395,12 +2585,45 @@ export const CmsAdminView: React.FC = () => {
                             }`}
                           >
                             <td className="py-3.5 px-4 text-center align-top">
-                              <div className="inline-flex items-center gap-1 text-slate-400">
-                                <GripVertical className="h-3.5 w-3.5 shrink-0" />
-                                <span className="font-bold text-slate-600 tabular-nums">
-                                  #{row.indexInCard + 1}
-                                </span>
-                              </div>
+                              {canReorderKendala ? (
+                                <div className="inline-flex items-center gap-1 text-slate-500">
+                                  <GripVertical className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                  <span className="font-bold text-slate-800 tabular-nums min-w-[24px]">
+                                    #{row.indexInCard + 1}
+                                  </span>
+                                  <div className="inline-flex flex-col ml-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={row.indexInCard === 0}
+                                      onClick={() => handleMoveKendalaOrder(row.cardId, row.indexInCard, 'up')}
+                                      className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-25 cursor-pointer"
+                                      aria-label="Naikkan urutan kendala"
+                                    >
+                                      <ChevronUp className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={row.indexInCard >= totalInCard - 1}
+                                      onClick={() => handleMoveKendalaOrder(row.cardId, row.indexInCard, 'down')}
+                                      className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-25 cursor-pointer"
+                                      aria-label="Turunkan urutan kendala"
+                                    >
+                                      <ChevronDown className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-col items-center">
+                                  <span className="font-semibold text-slate-700 tabular-nums">
+                                    {globalRowNumber}
+                                  </span>
+                                  {totalInCard > 1 && (
+                                    <span className="text-[10px] text-slate-400 font-medium">
+                                      ke-{row.indexInCard + 1}/{totalInCard}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3.5 px-4 align-top max-w-md">
                               <div className="font-bold text-slate-900 leading-snug">
@@ -2432,20 +2655,20 @@ export const CmsAdminView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => openEditKendalaModal(row.cardId, row.indexInCard, row.item)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
                                   title="Edit Isu & Kendala"
                                 >
-                                  <Pencil className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Pencil className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() =>
                                     handleRemoveKendala(row.cardId, row.indexInCard, row.item.title)
                                   }
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
                                   title="Hapus Isu & Kendala"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                               </div>
                             </td>
@@ -2476,9 +2699,9 @@ export const CmsAdminView: React.FC = () => {
                       type="button"
                       disabled={kendalaCurrentPage === 1}
                       onClick={() => setKendalaCurrentPage((p) => Math.max(1, p - 1))}
-                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
                       <span>Sebelumnya</span>
                     </button>
                     <span className="px-2.5 font-bold text-slate-700 tabular-nums">
@@ -2488,10 +2711,10 @@ export const CmsAdminView: React.FC = () => {
                       type="button"
                       disabled={kendalaCurrentPage === kendalaTotalPages}
                       onClick={() => setKendalaCurrentPage((p) => Math.min(kendalaTotalPages, p + 1))}
-                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center gap-1"
+                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer inline-flex items-center justify-center gap-1 whitespace-nowrap"
                     >
                       <span>Berikutnya</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   </div>
                 )}
@@ -2569,18 +2792,18 @@ export const CmsAdminView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => openEditPillarModal(pillar)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
                                   title="Edit Pilar"
                                 >
-                                  <Pencil className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Pencil className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDeletePillar(pillar)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
                                   title="Hapus Pilar"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                               </div>
                             </td>
@@ -2702,7 +2925,9 @@ export const CmsAdminView: React.FC = () => {
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                      <th className="py-3 px-4 w-24 text-center">Urutan</th>
+                      <th className="py-3 px-4 w-28 text-center">
+                        {selectedPillar !== 'all' && !searchQuery.trim() ? 'Urutan' : 'No'}
+                      </th>
                       <th className="py-3 px-4 min-w-[220px]">Program / Indikator</th>
                       <th className="py-3 px-4 w-36">Pilar</th>
                       <th className="py-3 px-4 w-36">Realisasi</th>
@@ -2754,17 +2979,20 @@ export const CmsAdminView: React.FC = () => {
                         const calculatedPct = calculatePercentage(card.value, card.target);
                         const displayPct = card.percent !== null && card.percent !== undefined ? card.percent : calculatedPct;
                         const rowNumber = (currentPage - 1) * itemsPerPage + idx + 1;
-                        const cardOrder = card.order ?? rowNumber;
+                        const canReorderCards = selectedPillar !== 'all' && !searchQuery.trim();
+                        const globalIndex = (currentPage - 1) * itemsPerPage + idx;
 
                         return (
                           <tr
                             key={card.id}
-                            draggable
-                            onDragStart={(e) => handleCardDragStart(e, card.id)}
-                            onDragOver={(e) => handleCardDragOver(e, card.id)}
-                            onDrop={(e) => handleCardDrop(e, card.id)}
-                            onDragEnd={handleCardDragEnd}
-                            className={`transition-colors cursor-grab active:cursor-grabbing ${
+                            draggable={canReorderCards}
+                            onDragStart={canReorderCards ? (e) => handleCardDragStart(e, card.id) : undefined}
+                            onDragOver={canReorderCards ? (e) => handleCardDragOver(e, card.id) : undefined}
+                            onDrop={canReorderCards ? (e) => handleCardDrop(e, card.id) : undefined}
+                            onDragEnd={canReorderCards ? handleCardDragEnd : undefined}
+                            className={`transition-colors ${
+                              canReorderCards ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${
                               draggedCardId === card.id
                                 ? 'opacity-40 bg-blue-50/60'
                                 : dragOverCardId === card.id
@@ -2772,14 +3000,39 @@ export const CmsAdminView: React.FC = () => {
                                 : 'hover:bg-slate-50/80'
                             }`}
                           >
-                            {/* Numbering & Drag Handle */}
                             <td className="py-3.5 px-4 text-center">
-                              <div className="inline-flex items-center gap-2 select-none">
-                                <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
-                                <span className="font-extrabold text-slate-900 text-xs tabular-nums">
-                                  #{cardOrder}
+                              {canReorderCards ? (
+                                <div className="inline-flex items-center gap-1 select-none">
+                                  <GripVertical className="w-4 h-4 text-slate-400 shrink-0" />
+                                  <span className="font-extrabold text-slate-900 text-xs tabular-nums min-w-[24px]">
+                                    #{rowNumber}
+                                  </span>
+                                  <div className="inline-flex flex-col ml-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={globalIndex === 0}
+                                      onClick={() => handleMoveCardOrder(card.id, 'up')}
+                                      className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-25 cursor-pointer"
+                                      aria-label="Naikkan urutan program"
+                                    >
+                                      <ChevronUp className="h-3 w-3 text-slate-600" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={globalIndex >= filteredCards.length - 1}
+                                      onClick={() => handleMoveCardOrder(card.id, 'down')}
+                                      className="p-0.5 rounded hover:bg-slate-200 disabled:opacity-25 cursor-pointer"
+                                      aria-label="Turunkan urutan program"
+                                    >
+                                      <ChevronDown className="h-3 w-3 text-slate-600" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="font-semibold text-slate-600 text-xs tabular-nums">
+                                  {rowNumber}
                                 </span>
-                              </div>
+                              )}
                             </td>
 
                             {/* Title & PIC */}
@@ -2855,18 +3108,18 @@ export const CmsAdminView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => openEditView(card)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
                                   title="Edit Indikator & Rincian Detail"
                                 >
-                                  <Pencil className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Pencil className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteCard(card)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
                                   title="Hapus Indikator"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
                               </div>
                             </td>
@@ -3757,28 +4010,13 @@ export const CmsAdminView: React.FC = () => {
           {/* =============================================================== */}
           {viewMode === 'metadata' && (
             <div className="max-w-3xl mx-auto space-y-6">
-              <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('list')}
-                  className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
-                >
-                  <ArrowLeft className="h-4 w-4 stroke-[1.75]" />
-                  <span>Kembali ke Daftar</span>
-                </button>
-
-                <div className="text-xs font-semibold text-slate-500">
-                  Konfigurasi: <span className="text-[#4F83CC] font-bold">Informasi Tampilan Depan</span>
-                </div>
-              </div>
-
               <form onSubmit={handleSaveMetadata} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
                 <div className="border-b border-slate-100 pb-3">
                   <h2 className="text-sm font-bold text-slate-900">
                     Pengaturan Informasi Tampilan Halaman Depan
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Informasi ini ditampilkan pada judul utama, subjudul, dan tanggal cutoff laporan eksekutif.
+                    Informasi ini ditampilkan pada judul utama halaman depan dan tanggal cutoff laporan.
                   </p>
                 </div>
 
@@ -3797,43 +4035,15 @@ export const CmsAdminView: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Subjudul / Instansi
+                    Tanggal Cutoff Data
                   </label>
                   <input
                     type="text"
                     required
-                    value={metadata.subtitle}
-                    onChange={(e) => setMetadata((prev) => ({ ...prev, subtitle: e.target.value }))}
+                    value={metadata.cutoffDate}
+                    onChange={(e) => setMetadata((prev) => ({ ...prev, cutoffDate: e.target.value }))}
                     className="h-10 w-full px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
                   />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Tanggal Cutoff Data
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={metadata.cutoffDate}
-                      onChange={(e) => setMetadata((prev) => ({ ...prev, cutoffDate: e.target.value }))}
-                      className="h-10 w-full px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Sebutan Jabatan Menteri
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={metadata.ministerTitle}
-                      onChange={(e) => setMetadata((prev) => ({ ...prev, ministerTitle: e.target.value }))}
-                      className="h-10 w-full px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
-                    />
-                  </div>
                 </div>
 
                 <div className="pt-4 flex justify-end">
@@ -3857,6 +4067,21 @@ export const CmsAdminView: React.FC = () => {
                 </div>
               </form>
             </div>
+          )}
+
+          {viewMode === 'bencana' && (
+            <div className="max-w-5xl">
+              <CmsBencanaManager onSuccessToast={showToast} />
+            </div>
+          )}
+
+          {(viewMode === 'supporting-list' || viewMode === 'supporting-upload') && (
+            <CmsSupportingDataManager
+              mode={viewMode === 'supporting-upload' ? 'upload' : 'list'}
+              cards={cards}
+              pillars={pillars}
+              onSuccessToast={showToast}
+            />
           )}
 
           {/* =============================================================== */}
@@ -3939,19 +4164,19 @@ export const CmsAdminView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => openEditUserModal(u)}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
                                     title="Edit Akun Pengguna"
                                   >
-                                    <Pencil className="h-3.5 w-3.5 stroke-[2]" />
+                                    <Pencil className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                   </button>
                                   {u.username !== 'admin' && (
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteUser(u)}
-                                      className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
                                       title="Hapus Akun Pengguna"
                                     >
-                                      <Trash2 className="h-3.5 w-3.5 stroke-[2]" />
+                                      <Trash2 className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                     </button>
                                   )}
                                 </div>
@@ -4015,10 +4240,7 @@ export const CmsAdminView: React.FC = () => {
               {isPdfDirty && (
                 <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-900 shadow-2xs">
                   <div className="flex items-center gap-2.5">
-                    <span className="relative flex h-2.5 w-2.5 shrink-0">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600"></span>
-                    </span>
+                    <span className="inline-flex rounded-full h-2.5 w-2.5 bg-[#4F83CC] shrink-0" />
                     <span className="font-semibold">
                       Anda telah mengubah pilihan indikator ringkasan. Klik tombol <strong>Terapkan Pengaturan Unduhan</strong> untuk mengunci perubahan ini ke dokumen PDF.
                     </span>
@@ -4027,12 +4249,12 @@ export const CmsAdminView: React.FC = () => {
                     type="button"
                     disabled={isApplyingPdfSettings}
                     onClick={handleApplyPdfSettings}
-                    className="h-8 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer disabled:opacity-50"
+                    className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer disabled:opacity-50"
                   >
                     {isApplyingPdfSettings ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                     ) : (
-                      <CheckCheck className="h-3.5 w-3.5 stroke-[2.5]" />
+                      <CheckCheck className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
                     )}
                     <span>Terapkan Sekarang</span>
                   </button>
@@ -4059,39 +4281,38 @@ export const CmsAdminView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleBulkTogglePdf(true)}
-                        className="h-8 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                         title="Aktifkan seluruh indikator pada filter saat ini"
                       >
-                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                        <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.5]" />
                         <span>Aktifkan Semua (ON)</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleBulkTogglePdf(false)}
-                        className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                         title="Nonaktifkan seluruh indikator pada filter saat ini"
                       >
-                        <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                        <X className="h-3.5 w-3.5 shrink-0 stroke-[2.5]" />
                         <span>Nonaktifkan Semua (OFF)</span>
                       </button>
 
-                      {/* Tombol Terapkan di Header Tabel */}
                       <button
                         type="button"
                         disabled={isApplyingPdfSettings}
                         onClick={handleApplyPdfSettings}
-                        className={`h-8 px-3.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${
+                        className={`h-8 px-3.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors shadow-xs cursor-pointer ${
                           isPdfDirty
-                            ? 'bg-blue-600 hover:bg-blue-700 text-white ring-2 ring-blue-400 ring-offset-1 font-extrabold'
-                            : 'bg-slate-900 hover:bg-slate-800 text-white'
+                            ? 'bg-[#4F83CC] hover:bg-[#3f72bb] text-white ring-2 ring-[#4F83CC]/40 ring-offset-1'
+                            : 'bg-[#4F83CC] hover:bg-[#3f72bb] text-white'
                         } disabled:opacity-50`}
                         title="Simpan dan terapkan pengaturan indikator ke dokumen ringkasan PDF"
                       >
                         {isApplyingPdfSettings ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         ) : (
-                          <CheckCheck className="h-3.5 w-3.5 stroke-[2.5]" />
+                          <CheckCheck className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
                         )}
                         <span>{isApplyingPdfSettings ? 'Menerapkan...' : 'Terapkan Pengaturan Unduhan'}</span>
                       </button>
@@ -4118,17 +4339,17 @@ export const CmsAdminView: React.FC = () => {
                             key={p.id}
                             type="button"
                             onClick={() => setPdfPillarFilter(p.id)}
-                            className={`h-8 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                            className={`h-8 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-blue-600 text-white shadow-2xs'
+                                ? 'bg-[#4F83CC] text-white shadow-2xs'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                             }`}
                           >
                             <span>{p.label}</span>
                             <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
                                 isSelected
-                                  ? 'bg-blue-500 text-white'
+                                  ? 'bg-[#3b6eb3] text-white'
                                   : 'bg-white text-slate-600 border border-slate-200'
                               }`}
                             >
@@ -4139,23 +4360,23 @@ export const CmsAdminView: React.FC = () => {
                       })}
                     </div>
 
-                    {/* Search Input */}
                     <div className="relative min-w-[220px]">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 shrink-0 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
                         value={pdfSearchQuery}
                         onChange={(e) => setPdfSearchQuery(e.target.value)}
                         placeholder="Cari program / PIC..."
-                        className="h-8 w-full pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:border-blue-500 transition-colors"
+                        className="h-8 w-full pl-8 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-colors"
                       />
                       {pdfSearchQuery && (
                         <button
                           type="button"
                           onClick={() => setPdfSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          aria-label="Hapus pencarian"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 h-5 w-5 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-600 cursor-pointer"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3 w-3 shrink-0" />
                         </button>
                       )}
                     </div>

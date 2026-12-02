@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getPillars, createPillar } from '@/lib/db';
+import { getCurrentUser, isAdmin } from '@/lib/auth';
 
 export async function GET() {
   try {
@@ -25,6 +26,14 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user || !isAdmin(user)) {
+      return NextResponse.json(
+        { success: false, error: 'Akses ditolak. Hanya administrator yang dapat menambah pilar.' },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     if (!body.name || !body.name.trim()) {
       return NextResponse.json(

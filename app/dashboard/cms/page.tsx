@@ -40,7 +40,7 @@ export default function CmsPage() {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Link
-              href="/dashboard/eksekutif"
+              href="/dashboard"
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors flex items-center justify-center gap-2"
             >
               <ArrowLeft className="h-4 w-4" />

@@ -140,7 +140,7 @@ export default function ProfilPage() {
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Link
-              href="/dashboard/eksekutif"
+              href="/dashboard"
               className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -167,7 +167,7 @@ export default function ProfilPage() {
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-8 space-y-6">
         {/* Breadcrumb */}
         <nav aria-label="Breadcrumb" className="text-xs text-slate-500 font-medium flex items-center gap-2">
-          <Link href="/dashboard/eksekutif" className="hover:text-slate-800 transition-colors">
+          <Link href="/dashboard" className="hover:text-slate-800 transition-colors">
             Dashboard Eksekutif
           </Link>
           <span>/</span>

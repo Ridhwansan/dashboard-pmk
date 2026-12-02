@@ -58,14 +58,12 @@ model PillarCard {
   milestoneContent String?
 
   // Program details stored directly in PostgreSQL
-  annualTargets    Json?    // Target & capaian tahunan 2025–2029
-  monthlyData      Json?    // Realisasi bulanan
-  kendalaList      Json?    // Daftar kendala & tindak lanjut
-  updateLogs       Json?    // Audit trails / log pembaruan
-  detailBlocks     Json?    // Modular dynamic layout blocks configuration & data
-  supersetEmbed    Json?    // Konfigurasi embed Apache Superset (iframe, URL, UUID, lebar %, tinggi)
+  annualTargets      Json?    // Target & capaian tahunan 2025–2029
+  monthlyData        Json?    // Realisasi bulanan
+  kendalaList        Json?    // Daftar kendala & tindak lanjut
+  updateLogs         Json?    // Audit trails / log pembaruan
+  supersetEmbed      Json?    // Konfigurasi embed Apache Superset (iframe, URL, UUID, lebar %, tinggi)
   customExcelTable   Json?    // Definisi kolom & baris data hasil upload Excel
-  mapMarkersExcel    Json?    // Titik lokasi koordinat peta spasial hasil upload Excel
   detailSectionOrder Json?    // Urutan & tata letak section halaman detail
 
   createdAt        DateTime @default(now())
@@ -73,39 +71,6 @@ model PillarCard {
 
   @@index([pillarId, category])
   @@index([isActive])
-}
-
-model PillarAgregat {
-  id          String   @id
-  pillarId    String   // 'pendidikan' | 'kesehatan' | 'bencana' | 'kemiskinan'
-  name        String
-  badge       String
-  indicators  Json     // Array of AgregatIndicatorRow [{ id, name, unit, annualData }]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  @@index([pillarId])
-}
-
-model MapIndicator {
-  id               String   @id
-  pillarId         String   // 'pendidikan' | 'kesehatan' | 'bencana' | 'kemiskinan'
-  name             String
-  shortName        String
-  unit             String
-  nationalValue    String
-  target2026       String
-  description      String
-  minVal           Float
-  maxVal           Float
-  isLowerBetter    Boolean  @default(false)
-  colorScheme      String   @default("blue")
-  isNationalOnly   Boolean  @default(false)
-  customRegionType String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-
-  @@index([pillarId])
 }
 
 model SugLocation {
@@ -131,4 +96,42 @@ model BencanaReport {
   vervalData      Json?    // Verification data per province / district
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+model SupportingDataTemplate {
+  id               String                 @id @default(cuid())
+  cardId           String
+  pillarId         String
+  programTitle     String
+  namaData         String
+  namaTabelDwh     String                 @unique
+  kelompok         String
+  deskripsi        String?
+  columns          Json
+  latestRows       Json?
+  latestFileName   String?
+  latestUploadedAt DateTime?
+  uploadCount      Int                    @default(0)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  uploads          SupportingDataUpload[]
+
+  @@index([cardId])
+  @@index([pillarId])
+}
+
+model SupportingDataUpload {
+  id         String                 @id @default(cuid())
+  templateId String
+  template   SupportingDataTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  namaData   String
+  fileName   String
+  uploadedBy String
+  status     String
+  keterangan String
+  rowCount   Int                    @default(0)
+  createdAt  DateTime               @default(now())
+
+  @@index([templateId])
+  @@index([createdAt])
 }

@@ -8,10 +8,10 @@ import { CmsCardItem } from '@/types/cms';
 import { INITIAL_CMS_CARDS } from '@/data/initialCmsCards';
 
 interface PillarConfig {
-  id: Exclude<MapPillarId, 'all'>;
+  id: string;
   title: string;
   badge: string;
-  color: [number, number, number]; // RGB
+  color: [number, number, number];
   colorHex: string;
   description: string;
 }
@@ -73,7 +73,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
  * high-level indicators, kendala, and strategic follow-ups.
  */
 export async function generateExecutiveSummaryPdf(options?: {
-  specificPillar?: Exclude<MapPillarId, 'all'>;
+  specificPillar?: string;
   cards?: CmsCardItem[];
   meta?: { title?: string; subtitle?: string; cutoffDate?: string; ministerTitle?: string };
 }): Promise<void> {
@@ -145,21 +145,50 @@ export async function generateExecutiveSummaryPdf(options?: {
     }
   }
 
-  // Pre-load official logo if available
   const logoImg = await loadImage('/images/logo-pmk-garuda.png');
 
-  // Pillars to render
+  // Resolve active pillars dynamically from CMS so newly added/renamed pillars appear in PDF
+  let resolvedPillars: PillarConfig[] = PILLARS_CONFIG;
+  if (typeof window !== 'undefined') {
+    try {
+      const pRes = await fetch(`/api/pillars?_t=${Date.now()}`, { cache: 'no-store' });
+      if (pRes.ok) {
+        const pJson = await pRes.json();
+        if (Array.isArray(pJson.data) && pJson.data.length > 0) {
+          resolvedPillars = pJson.data.map((p: { id: string; name: string; description?: string }, idx: number) => {
+            const builtin = PILLARS_CONFIG.find((b) => b.id === p.id);
+            if (builtin) {
+              return {
+                ...builtin,
+                title: p.name.startsWith('PKPN') ? p.name : `PKPN ${p.name}`,
+                badge: `Pilar ${idx + 1}`,
+                description: p.description || builtin.description,
+              };
+            }
+            return {
+              id: p.id,
+              title: p.name.startsWith('PKPN') ? p.name : `PKPN ${p.name}`,
+              badge: `Pilar ${idx + 1}`,
+              color: [79, 70, 229] as [number, number, number],
+              colorHex: '#4F46E5',
+              description: p.description || 'Pemantauan target, realisasi, dan tindak lanjut strategis lintas kementerian/lembaga.',
+            };
+          });
+        }
+      }
+    } catch {
+      // Fall back to default built-in pillars
+    }
+  }
+
   const pillarsToRender = options?.specificPillar
-    ? PILLARS_CONFIG.filter((p) => p.id === options.specificPillar)
-    : PILLARS_CONFIG;
+    ? resolvedPillars.filter((p) => p.id === options.specificPillar)
+    : resolvedPillars;
 
   const isFullReport = !options?.specificPillar;
 
-  // ==========================================
-  // PAGE 1: COVER & EXECUTIVE OVERVIEW
-  // ==========================================
   if (isFullReport) {
-    drawExecutiveCoverPage(doc, logoImg, pageWidth, pageHeight, marginX, contentWidth, allCards, currentMeta);
+    drawExecutiveCoverPage(doc, logoImg, pageWidth, pageHeight, marginX, contentWidth, allCards, currentMeta, resolvedPillars);
     doc.addPage();
   }
 
@@ -240,7 +269,8 @@ function drawExecutiveCoverPage(
   marginX: number,
   contentWidth: number,
   cards: CmsCardItem[],
-  currentMeta: { cutoffDate: string; title?: string }
+  currentMeta: { cutoffDate: string; title?: string },
+  pillars: PillarConfig[] = PILLARS_CONFIG
 ) {
   let currentY = 16;
 
@@ -336,14 +366,14 @@ function drawExecutiveCoverPage(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('CAKUPAN 4 PILAR PEMBANGUNAN PMK', marginX, currentY);
+  doc.text(`CAKUPAN ${pillars.length} PILAR PEMBANGUNAN PMK`, marginX, currentY);
 
   currentY += 5;
 
   const cardWidth = (contentWidth - 6) / 2;
   const cardHeight = 22;
 
-  PILLARS_CONFIG.forEach((pillar, i) => {
+  pillars.forEach((pillar, i) => {
     const col = i % 2;
     const row = Math.floor(i / 2);
     const cardX = marginX + col * (cardWidth + 6);
@@ -372,22 +402,23 @@ function drawExecutiveCoverPage(
     doc.setTextColor(15, 23, 42);
     doc.text(pillar.title.replace('PKPN ', ''), cardX + 6, cardY + 11.5);
 
-    // Stats based on included indicators
-    const pData = PILLAR_AGREGAT_DATA[pillar.id];
     const pillarIncludedCards = cards.filter(
       (c) => c.pillarId === pillar.id && c.isActive !== false && c.includeInPdf !== false
     );
     const indCount = pillarIncludedCards.length;
-    const allKendalaList = getKendalaListByPillar(pillar.id);
+    const allKendalaList =
+      pillar.id === 'pendidikan' || pillar.id === 'kesehatan' || pillar.id === 'bencana' || pillar.id === 'kemiskinan'
+        ? getKendalaListByPillar(pillar.id)
+        : [];
     const includedTitles = new Set(pillarIncludedCards.map((c) => c.title.toLowerCase().trim()));
     const includedSlugs = new Set(pillarIncludedCards.map((c) => (c.slug || c.id).toLowerCase().trim()));
     const kendalaCount = pillarIncludedCards.length > 0
       ? allKendalaList.filter(
-          (k) =>
-            includedTitles.has(k.programTitle.toLowerCase().trim()) ||
-            includedSlugs.has((k.programId || '').toLowerCase().trim()) ||
-            includedTitles.has(k.title.toLowerCase().trim())
-        ).length
+        (k) =>
+          includedTitles.has(k.programTitle.toLowerCase().trim()) ||
+          includedSlugs.has((k.programId || '').toLowerCase().trim()) ||
+          includedTitles.has(k.title.toLowerCase().trim())
+      ).length
       : 0;
 
     doc.setFont('helvetica', 'normal');
@@ -493,8 +524,7 @@ function drawPillarSummaryPage(
 
   currentY += 4;
 
-  // Filter cards for this pillar where isActive !== false and includeInPdf !== false
-  const pData = PILLAR_AGREGAT_DATA[pillar.id];
+  const pData = PILLAR_AGREGAT_DATA[pillar.id as Exclude<MapPillarId, 'all'>];
   const activeCards = cards.filter(
     (c) => c.pillarId === pillar.id && c.isActive !== false && c.includeInPdf !== false
   );
@@ -510,17 +540,19 @@ function drawPillarSummaryPage(
       const yr2026 = agregatInd?.years?.[2026];
 
       let targetStr = '—';
-      if (yr2026?.target) {
+      if (card.target && card.target !== 'Target: Belum Ditetapkan') {
+        targetStr = card.target.replace(/^Target(\s*2026)?:\s*/i, '').trim();
+      } else if (yr2026?.target) {
         targetStr = `${yr2026.target} ${agregatInd?.unit || card.unit || ''}`.trim();
       } else if (card.target) {
         targetStr = card.target.replace(/^Target(\s*2026)?:\s*/i, '').trim();
       }
 
       let capaianStr = '—';
-      if (yr2026?.capaian) {
-        capaianStr = `${yr2026.capaian} ${agregatInd?.unit || card.unit || ''}`.trim();
-      } else if (card.value) {
+      if (card.value && card.value !== '—' && card.value !== '-') {
         capaianStr = `${card.value} ${card.unit && !card.value.includes(card.unit) ? card.unit : ''}`.trim();
+      } else if (yr2026?.capaian) {
+        capaianStr = `${yr2026.capaian} ${agregatInd?.unit || card.unit || ''}`.trim();
       }
 
       let percentStr = '—';
@@ -602,19 +634,36 @@ function drawPillarSummaryPage(
 
   currentY += 4;
 
-  // Fetch kendala items for this pillar, filtering only included programs
-  const allKendalaList = getKendalaListByPillar(pillar.id);
-  const includedTitles = new Set(activeCards.map((c) => c.title.toLowerCase().trim()));
-  const includedSlugs = new Set(activeCards.map((c) => (c.slug || c.id).toLowerCase().trim()));
+  // Prefer CMS kendalaList per active card; fall back to static baseline only if a card has no saved array
+  const staticKendalaList =
+    pillar.id === 'pendidikan' || pillar.id === 'kesehatan' || pillar.id === 'bencana' || pillar.id === 'kemiskinan'
+      ? getKendalaListByPillar(pillar.id)
+      : [];
 
-  const kendalaList = activeCards.length > 0
-    ? allKendalaList.filter(
+  const kendalaList: PillarKendalaItem[] = [];
+  activeCards.forEach((c) => {
+    if (Array.isArray(c.kendalaList)) {
+      (c.kendalaList as Array<{ title?: string; kendala?: string; tindakLanjut?: string }>).forEach((k) => {
+        if (k.kendala || k.title) {
+          kendalaList.push({
+            pillarId: pillar.id as PillarKendalaItem['pillarId'],
+            programId: c.slug || c.id,
+            programTitle: c.title,
+            title: k.title || c.title,
+            kendala: k.kendala || k.title || '',
+            tindakLanjut: k.tindakLanjut || 'Koordinasi lintas kementerian/lembaga terkait.',
+          });
+        }
+      });
+    } else {
+      const matched = staticKendalaList.filter(
         (k) =>
-          includedTitles.has(k.programTitle.toLowerCase().trim()) ||
-          includedSlugs.has((k.programId || '').toLowerCase().trim()) ||
-          includedTitles.has(k.title.toLowerCase().trim())
-      )
-    : [];
+          k.programTitle.toLowerCase().trim() === c.title.toLowerCase().trim() ||
+          (k.programId || '').toLowerCase().trim() === (c.slug || c.id).toLowerCase().trim()
+      );
+      kendalaList.push(...matched);
+    }
+  });
 
   if (kendalaList.length === 0) {
     doc.setFillColor(248, 250, 252);

@@ -1,17 +1,34 @@
 import React, { Suspense } from 'react';
-import { EksekutifClient } from './EksekutifClient';
+import { redirect } from 'next/navigation';
 
-export default function EksekutifPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="py-16 text-center text-slate-500 text-sm flex flex-col items-center justify-center gap-2">
-          <div className="w-7 h-7 border-2 border-slate-300 border-t-blue-600 rounded-full animate-spin"></div>
-          <span>Memuat Dashboard Eksekutif Kemenko PMK...</span>
-        </div>
+async function EksekutifRedirect({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<React.ReactNode> {
+  const resolved = await searchParams;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(resolved)) {
+    if (typeof value === 'string') {
+      params.set(key, value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        params.append(key, item);
       }
-    >
-      <EksekutifClient />
+    }
+  }
+  const query = params.toString();
+  redirect(query ? `/dashboard?${query}` : '/dashboard');
+}
+
+export default function EksekutifPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <EksekutifRedirect searchParams={searchParams} />
     </Suspense>
   );
 }

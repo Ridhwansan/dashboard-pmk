@@ -493,7 +493,6 @@ function toCmsCardItem(r: any): CmsCardItem {
     supersetEmbed: r.supersetEmbed || undefined,
     customExcelTable: r.customExcelTable || undefined,
     customExcelTables: r.customExcelTables || undefined,
-    mapMarkersExcel: r.mapMarkersExcel || undefined,
     detailSectionOrder: r.detailSectionOrder || undefined,
   };
 }
@@ -623,7 +622,6 @@ export async function updateCard(
         supersetEmbed: toJsonInput(updated.supersetEmbed),
         customExcelTable: toJsonInput(updated.customExcelTable),
         customExcelTables: toJsonInput(updated.customExcelTables),
-        mapMarkersExcel: toJsonInput(updated.mapMarkersExcel),
         detailSectionOrder: toJsonInput(updated.detailSectionOrder),
       };
 
@@ -752,7 +750,6 @@ export async function createCard(
         updateLogs: toJsonInput(newCard.updateLogs),
         supersetEmbed: toJsonInput(newCard.supersetEmbed),
         customExcelTable: toJsonInput(newCard.customExcelTable),
-        mapMarkersExcel: toJsonInput(newCard.mapMarkersExcel),
         detailSectionOrder: toJsonInput(newCard.detailSectionOrder),
       };
 
@@ -1151,9 +1148,8 @@ export async function deleteExistingUser(id: string): Promise<boolean> {
   return false;
 }
 
-/**
- * Get Disaster (Kebencanaan) Report from PostgreSQL or fallback
- */
+const BENCANA_JSON_FILE_PATH = path.join(DATA_DIR, 'bencanaReportData.json');
+
 export async function getBencanaData() {
   const useDb = await testPrismaConnection();
   if (useDb) {
@@ -1167,14 +1163,76 @@ export async function getBencanaData() {
         };
       }
     } catch {
-      // fallback
+      // Fall back to local JSON or static baseline
     }
+  }
+  try {
+    if (fs.existsSync(BENCANA_JSON_FILE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(BENCANA_JSON_FILE_PATH, 'utf-8'));
+      if (parsed && parsed.ringkasanUtama && Array.isArray(parsed.pengkinianData)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore corrupt local fallback
   }
   return {
     ringkasanUtama: BENCANA_RINGKASAN_UTAMA,
     pengkinianData: PENGKINIAN_BENCANA_DATA,
     vervalData: null,
   };
+}
+
+export async function updateBencanaData(payload: {
+  ringkasanUtama: unknown;
+  pengkinianData: unknown;
+  vervalData?: unknown;
+}) {
+  const useDb = await testPrismaConnection();
+  if (useDb) {
+    try {
+      const saved = await prisma.bencanaReport.upsert({
+        where: { id: 'default' },
+        update: {
+          ringkasanUtama: payload.ringkasanUtama as object,
+          pengkinianData: payload.pengkinianData as object,
+          ...(payload.vervalData !== undefined && payload.vervalData !== null
+            ? { vervalData: payload.vervalData as object }
+            : {}),
+        },
+        create: {
+          id: 'default',
+          ringkasanUtama: payload.ringkasanUtama as object,
+          pengkinianData: payload.pengkinianData as object,
+          ...(payload.vervalData !== undefined && payload.vervalData !== null
+            ? { vervalData: payload.vervalData as object }
+            : {}),
+        },
+      });
+      return {
+        ringkasanUtama: saved.ringkasanUtama,
+        pengkinianData: saved.pengkinianData,
+        vervalData: saved.vervalData,
+      };
+    } catch {
+      isPrismaAvailable = false;
+    }
+  }
+
+  const next = {
+    ringkasanUtama: payload.ringkasanUtama,
+    pengkinianData: payload.pengkinianData,
+    vervalData: payload.vervalData ?? null,
+  };
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(BENCANA_JSON_FILE_PATH, JSON.stringify(next, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Failed to write bencanaReportData.json:', err);
+  }
+  return next;
 }
 
 interface PrismaSugLocation {

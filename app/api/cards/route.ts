@@ -64,7 +64,6 @@ export async function POST(request: Request) {
       updateLogs: body.updateLogs || [],
       supersetEmbed: body.supersetEmbed || null,
       customExcelTable: body.customExcelTable || null,
-      mapMarkersExcel: body.mapMarkersExcel || null,
     });
 
     return NextResponse.json({ success: true, data: newCard }, { status: 201 });

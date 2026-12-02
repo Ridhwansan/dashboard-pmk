@@ -1,8 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { INITIAL_CMS_CARDS } from '../data/initialCmsCards';
 import { getProgramDetailData } from '../data/programDetailData';
-import { PILLAR_AGREGAT_DATA } from '../data/pillarAgregatData';
-import { MAP_INDICATORS, SUG_LOCATIONS } from '../data/mapIndicators';
+import { SUG_LOCATIONS } from '../data/mapIndicators';
 import {
   BENCANA_RINGKASAN_UTAMA,
   PENGKINIAN_BENCANA_DATA,
@@ -112,69 +111,9 @@ export async function seedAllData() {
     });
     cardCount++;
   }
-  console.log(`✓ [3/6] Pillar Cards (${cardCount} program & indikator detail) seeded`);
+  console.log(`✓ [3/5] Pillar Cards (${cardCount} program & indikator detail) seeded`);
 
-  // 4. Seed PillarAgregat (Data Tahunan 2025–2029)
-  for (const pillarKey of Object.keys(PILLAR_AGREGAT_DATA)) {
-    const p = PILLAR_AGREGAT_DATA[pillarKey as keyof typeof PILLAR_AGREGAT_DATA];
-    await prisma.pillarAgregat.upsert({
-      where: { id: p.pillarId },
-      update: {
-        pillarId: p.pillarId,
-        name: p.pillarName,
-        badge: p.badge,
-        indicators: p.indicators as unknown as object,
-      },
-      create: {
-        id: p.pillarId,
-        pillarId: p.pillarId,
-        name: p.pillarName,
-        badge: p.badge,
-        indicators: p.indicators as unknown as object,
-      },
-    });
-  }
-  console.log('✓ [4/6] Data Agregat Tahunan (4 Pilar 2025-2029) seeded');
-
-  // 5. Seed Map Indicators & SUG Locations
-  for (const ind of MAP_INDICATORS) {
-    await prisma.mapIndicator.upsert({
-      where: { id: ind.id },
-      update: {
-        pillarId: ind.pillarId,
-        name: ind.name,
-        shortName: ind.shortName,
-        unit: ind.unit,
-        nationalValue: ind.nationalValue,
-        target2026: ind.target2026,
-        description: ind.description,
-        minVal: ind.minVal,
-        maxVal: ind.maxVal,
-        isLowerBetter: ind.isLowerBetter || false,
-        colorScheme: ind.colorScheme,
-        isNationalOnly: ind.isNationalOnly || false,
-        customRegionType: ind.customRegionType || null,
-      },
-      create: {
-        id: ind.id,
-        pillarId: ind.pillarId,
-        name: ind.name,
-        shortName: ind.shortName,
-        unit: ind.unit,
-        nationalValue: ind.nationalValue,
-        target2026: ind.target2026,
-        description: ind.description,
-        minVal: ind.minVal,
-        maxVal: ind.maxVal,
-        isLowerBetter: ind.isLowerBetter || false,
-        colorScheme: ind.colorScheme,
-        isNationalOnly: ind.isNationalOnly || false,
-        customRegionType: ind.customRegionType || null,
-      },
-    });
-  }
-
-  // SUG Locations
+  // Seed SUG locations used by PKPN Wilayah map
   await prisma.sugLocation.deleteMany({});
   for (const loc of SUG_LOCATIONS) {
     await prisma.sugLocation.create({
@@ -189,9 +128,8 @@ export async function seedAllData() {
       },
     });
   }
-  console.log('✓ [5/6] Map Indicators & Sebaran Lokasi SUG seeded');
+  console.log('✓ [4/5] Sebaran Lokasi SUG seeded');
 
-  // 6. Seed Bencana Reports
   await prisma.bencanaReport.upsert({
     where: { id: 'default' },
     update: {
@@ -204,7 +142,7 @@ export async function seedAllData() {
       pengkinianData: PENGKINIAN_BENCANA_DATA as unknown as object,
     },
   });
-  console.log('✓ [6/6] Laporan & Pengkinian Bencana Nasional seeded');
+  console.log('✓ [5/5] Laporan & Pengkinian Bencana Nasional seeded');
 
   console.log('=== SELURUH DATA BERHASIL DIMIGRASIKAN KE DATABASE POSTGRESQL ===');
 }

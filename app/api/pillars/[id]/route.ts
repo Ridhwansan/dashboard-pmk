@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { updatePillar, deletePillar } from '@/lib/db';
+import { getCurrentUser, isAdmin } from '@/lib/auth';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -7,6 +8,14 @@ interface RouteParams {
 
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
+    const user = await getCurrentUser();
+    if (!user || !isAdmin(user)) {
+      return NextResponse.json(
+        { success: false, error: 'Akses ditolak. Hanya administrator yang dapat mengubah pilar.' },
+        { status: 403 }
+      );
+    }
+
     const { id } = await params;
     const body = await request.json();
 
@@ -28,6 +37,14 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
 export async function DELETE(request: Request, { params }: RouteParams) {
   try {
+    const user = await getCurrentUser();
+    if (!user || !isAdmin(user)) {
+      return NextResponse.json(
+        { success: false, error: 'Akses ditolak. Hanya administrator yang dapat menghapus pilar.' },
+        { status: 403 }
+      );
+    }
+
     const { id } = await params;
     const result = await deletePillar(id);
 

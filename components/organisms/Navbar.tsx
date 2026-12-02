@@ -80,7 +80,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* 1. Left: Brand Logo & Title */}
           <div className="flex items-center justify-start shrink-0">
             <Link
-              href="/dashboard/eksekutif"
+              href="/dashboard"
               onClick={() => {
                 setIsUserMenuOpen(false);
                 onSelectLayer1?.();
@@ -100,7 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {/* Menu 1: Ikhtisar (Direct Link - No Dropdown) */}
               <Link
-                href="/dashboard/eksekutif?view=ikhtisar"
+                href="/dashboard?view=ikhtisar"
                 onClick={() => {
                   setIsUserMenuOpen(false);
                 }}
@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {/* Menu 2: PKPN Wilayah */}
               <Link
-                href="/dashboard/eksekutif?view=profil-wilayah"
+                href="/dashboard?view=profil-wilayah"
                 onClick={() => {
                   setIsUserMenuOpen(false);
                 }}

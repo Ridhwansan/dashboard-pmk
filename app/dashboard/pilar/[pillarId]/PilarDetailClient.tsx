@@ -11,8 +11,8 @@ export function PilarDetailClient({ pillarId }: { pillarId: PillarId }) {
   return (
     <IkhtisarView
       initialPillar={pillarId}
-      onBackToLanding={() => router.push('/dashboard/eksekutif')}
-      onSwitchToProfilWilayah={() => router.push('/dashboard/eksekutif?view=profil-wilayah')}
+      onBackToLanding={() => router.push('/dashboard')}
+      onSwitchToProfilWilayah={() => router.push('/dashboard?view=profil-wilayah')}
       onPillarChange={(p) => router.push(`/dashboard/pilar/${p}`)}
     />
   );

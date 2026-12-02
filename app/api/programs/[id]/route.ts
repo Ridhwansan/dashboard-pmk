@@ -46,13 +46,18 @@ export async function GET(request: Request, context: RouteContext) {
       subtext: card.subtext || baselineDetail.subtext,
       description: card.description || baselineDetail.description,
       picKementerian: card.picKementerian || baselineDetail.picKementerian,
-      kendalaList: card.kendalaList || baselineDetail.kendalaList,
-      monthlyData: card.monthlyData || baselineDetail.monthlyData,
-      annualTargets: card.annualTargets || (baselineDetail as unknown as { annualTargets?: unknown }).annualTargets,
-      updateLogs: card.updateLogs || baselineDetail.updateLogs,
+      kendalaList: Array.isArray(card.kendalaList) ? card.kendalaList : baselineDetail.kendalaList,
+      monthlyData:
+        card.monthlyData !== undefined && card.monthlyData !== null
+          ? card.monthlyData
+          : baselineDetail.monthlyData,
+      annualTargets:
+        card.annualTargets !== undefined && card.annualTargets !== null
+          ? card.annualTargets
+          : (baselineDetail as unknown as { annualTargets?: unknown }).annualTargets,
+      updateLogs: Array.isArray(card.updateLogs) ? card.updateLogs : baselineDetail.updateLogs,
       supersetEmbed: card.supersetEmbed || (baselineDetail as ProgramDetailData).supersetEmbed,
       customExcelTable: card.customExcelTable || (baselineDetail as ProgramDetailData).customExcelTable,
-      mapMarkersExcel: card.mapMarkersExcel || (baselineDetail as ProgramDetailData).mapMarkersExcel,
       detailSectionOrder:
         card.detailSectionOrder ||
         card.supersetEmbed?.sectionOrder ||
@@ -97,7 +102,6 @@ export async function PUT(request: Request, context: RouteContext) {
       updateLogs: body.updateLogs,
       supersetEmbed: body.supersetEmbed,
       customExcelTable: body.customExcelTable,
-      mapMarkersExcel: body.mapMarkersExcel,
       detailSectionOrder: body.detailSectionOrder,
     });
 

@@ -8,6 +8,8 @@ import { CmsCardItem } from '@/types/cms';
 
 interface ExecutivePdfButtonProps {
   currentPillar?: PillarId;
+  currentPillarLabel?: string;
+  totalPillars?: number;
   variant?: 'toolbar' | 'outline' | 'subtle';
   className?: string;
   cards?: CmsCardItem[];
@@ -15,6 +17,8 @@ interface ExecutivePdfButtonProps {
 
 export const ExecutivePdfButton: React.FC<ExecutivePdfButtonProps> = ({
   currentPillar,
+  currentPillarLabel,
+  totalPillars = 4,
   className = '',
   cards,
 }) => {
@@ -35,6 +39,7 @@ export const ExecutivePdfButton: React.FC<ExecutivePdfButtonProps> = ({
   }, []);
 
   const getPillarLabel = (p?: PillarId) => {
+    if (currentPillarLabel) return `Pilar ${currentPillarLabel}`;
     switch (p) {
       case 'pendidikan':
         return 'Pilar Pendidikan';
@@ -45,7 +50,7 @@ export const ExecutivePdfButton: React.FC<ExecutivePdfButtonProps> = ({
       case 'kemiskinan':
         return 'Pilar Penurunan Kemiskinan';
       default:
-        return 'Pilar Terpilih';
+        return p ? `Pilar ${p}` : 'Pilar Terpilih';
     }
   };
 
@@ -118,7 +123,7 @@ export const ExecutivePdfButton: React.FC<ExecutivePdfButtonProps> = ({
             className="w-full px-3 py-2 text-left rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-2.5 cursor-pointer text-xs font-bold text-slate-800 hover:text-blue-700"
           >
             <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-            <span className="truncate">Seluruh Pilar (4 Pilar)</span>
+            <span className="truncate">Seluruh Pilar ({totalPillars} Pilar)</span>
           </button>
 
           {/* Option 2: Pilar Aktif Saja */}

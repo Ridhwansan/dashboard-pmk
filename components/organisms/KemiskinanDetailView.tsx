@@ -54,10 +54,9 @@ export const KemiskinanDetailView: React.FC<KemiskinanDetailViewProps> = ({
 
   const displayedCards = useMemo(() => {
     return cmsCards.map((c) => {
-      const rawKendala =
-        c.kendalaList && Array.isArray(c.kendalaList) && c.kendalaList.length > 0
-          ? (c.kendalaList as Array<{ title?: string; kendala?: string; tindakLanjut?: string }>)
-          : undefined;
+      const rawKendala = Array.isArray(c.kendalaList)
+        ? (c.kendalaList as Array<{ title?: string; kendala?: string; tindakLanjut?: string }>)
+        : undefined;
 
       const kendalaList =
         rawKendala ||
@@ -133,13 +132,20 @@ export const KemiskinanDetailView: React.FC<KemiskinanDetailViewProps> = ({
           target2026: selectedCard.target,
           status: selectedCard.status,
           subtext: selectedCard.subtext || baseline.subtext,
-          kendalaList: (selectedCard.kendalaList as KendalaDetailItem[]) || baseline.kendalaList,
-          annualTargets: (selectedCard.annualTargets as Record<string | number, { target?: string; capaian?: string }>) || undefined,
+          kendalaList: Array.isArray(selectedCard.kendalaList)
+            ? (selectedCard.kendalaList as KendalaDetailItem[])
+            : baseline.kendalaList,
+          annualTargets:
+            selectedCard.annualTargets !== undefined && selectedCard.annualTargets !== null
+              ? (selectedCard.annualTargets as Record<string | number, { target?: string; capaian?: string }>)
+              : undefined,
           monthlyData:
-            selectedCard.monthlyData && Object.keys(selectedCard.monthlyData as Record<string, unknown>).length > 0
+            selectedCard.monthlyData !== undefined && selectedCard.monthlyData !== null
               ? (selectedCard.monthlyData as Record<number, MonthlyDataPoint[]>)
               : baseline.monthlyData,
-          updateLogs: (selectedCard.updateLogs as DataUpdateLogItem[]) || baseline.updateLogs,
+          updateLogs: Array.isArray(selectedCard.updateLogs)
+            ? (selectedCard.updateLogs as DataUpdateLogItem[])
+            : baseline.updateLogs,
           supersetEmbed: selectedCard.supersetEmbed || baseline.supersetEmbed,
           customExcelTable: selectedCard.customExcelTable || baseline.customExcelTable,
           detailSectionOrder:

@@ -15,7 +15,28 @@ import {
 } from '@/data/pillarAgregatData';
 import { SupersetEmbedView } from '@/components/molecules/SupersetEmbedView';
 import { CustomExcelTableView } from '@/components/molecules/CustomExcelTableView';
-import { DetailSectionId } from '@/types/cms';
+import {
+  CustomExcelTableData,
+  DetailSectionId,
+  SupportingDataTemplateItem,
+} from '@/types/cms';
+
+function maskPrivateValue(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  const str = String(raw).trim();
+  if (!str) return '';
+  if (str.length <= 4) return '*'.repeat(str.length);
+  if (str.length <= 8) return `${str.slice(0, 2)}${'*'.repeat(str.length - 4)}${str.slice(-2)}`;
+  return `${str.slice(0, 4)}${'*'.repeat(Math.min(8, str.length - 6))}${str.slice(-2)}`;
+}
+
+function formatColumnHeading(name: string): string {
+  return name
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
 
 interface ProgramDetailPageViewProps {
   program: ProgramDetailData;
@@ -213,29 +234,55 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
       ? 'ibu_menyusui'
       : 'semua'
   );
+  const [mbgSubDbData, setMbgSubDbData] = useState<Record<string, ProgramDetailData>>({});
 
-  // Resolves active program data dynamically based on active segmented control tab
+  useEffect(() => {
+    if (!isMbg3b || activeMbgTab === 'semua') return;
+    const subId = `mbg_${activeMbgTab}`;
+    if (subId === currentProgram.id || mbgSubDbData[subId]) return;
+
+    let active = true;
+    fetch(`/api/programs/${subId}?_t=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.data) {
+          setMbgSubDbData((prev) => ({ ...prev, [subId]: json.data }));
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isMbg3b, activeMbgTab, currentProgram.id, mbgSubDbData]);
+
+  // Preserve live CMS/DB data for the active MBG 3B tab instead of overwriting with static baseline
   const effectiveProgram: ProgramDetailData = useMemo(() => {
     if (isMbg3b) {
-      let subBaseline: ProgramDetailData;
-      if (activeMbgTab === 'balita') {
-        subBaseline = getProgramDetailData('mbg_balita', 'MBG Balita Non-PAUD', 'kesehatan');
-      } else if (activeMbgTab === 'ibu_hamil') {
-        subBaseline = getProgramDetailData('mbg_ibu_hamil', 'MBG Ibu Hamil', 'kesehatan');
-      } else if (activeMbgTab === 'ibu_menyusui') {
-        subBaseline = getProgramDetailData('mbg_ibu_menyusui', 'MBG Ibu Menyusui', 'kesehatan');
-      } else {
-        subBaseline = getProgramDetailData('mbg_3b', 'MBG Ibu Hamil, Ibu Menyusui, dan Balita (3B)', 'kesehatan');
+      const targetSubId = activeMbgTab === 'semua' ? 'mbg_3b' : `mbg_${activeMbgTab}`;
+      if (targetSubId === currentProgram.id) {
+        return currentProgram;
       }
+      const fetchedSub = mbgSubDbData[targetSubId];
+      const subData =
+        fetchedSub ||
+        (activeMbgTab === 'balita'
+          ? getProgramDetailData('mbg_balita', 'MBG Balita Non-PAUD', 'kesehatan')
+          : activeMbgTab === 'ibu_hamil'
+          ? getProgramDetailData('mbg_ibu_hamil', 'MBG Ibu Hamil', 'kesehatan')
+          : activeMbgTab === 'ibu_menyusui'
+          ? getProgramDetailData('mbg_ibu_menyusui', 'MBG Ibu Menyusui', 'kesehatan')
+          : getProgramDetailData('mbg_3b', 'MBG Ibu Hamil, Ibu Menyusui, dan Balita (3B)', 'kesehatan'));
+
       return {
-        ...subBaseline,
-        supersetEmbed: currentProgram.supersetEmbed || subBaseline.supersetEmbed,
-        customExcelTable: currentProgram.customExcelTable || subBaseline.customExcelTable,
-        detailSectionOrder: currentProgram.detailSectionOrder || subBaseline.detailSectionOrder,
+        ...subData,
+        supersetEmbed: subData.supersetEmbed || currentProgram.supersetEmbed,
+        customExcelTable: subData.customExcelTable || currentProgram.customExcelTable,
+        detailSectionOrder: subData.detailSectionOrder || currentProgram.detailSectionOrder,
       };
     }
     return currentProgram;
-  }, [isMbg3b, activeMbgTab, currentProgram]);
+  }, [isMbg3b, activeMbgTab, currentProgram, mbgSubDbData]);
 
   // Default view is 'tahunan' with 'tabel' mode
   const [tableType, setTableType] = useState<'tahunan' | 'bulanan' | 'timeseries'>('tahunan');
@@ -285,6 +332,66 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
   }, [effectiveProgram]);
 
   const isJumlahBencana = effectiveProgram.id === 'jumlah_bencana';
+  const [supportingTables, setSupportingTables] = useState<CustomExcelTableData[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadSupportingTables = async () => {
+      try {
+        const res = await fetch(
+          `/api/supporting-data/templates?cardId=${encodeURIComponent(effectiveProgram.id)}&_t=${Date.now()}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!active || !Array.isArray(json.data)) return;
+
+        const converted: CustomExcelTableData[] = (json.data as SupportingDataTemplateItem[])
+          .filter((t) => Array.isArray(t.latestRows) && t.latestRows.length > 0)
+          .map((t) => {
+            const privateCols = new Set(
+              t.columns.filter((c) => c.isPrivate).map((c) => c.name)
+            );
+            const rows: Record<string, string>[] = (t.latestRows || []).map((row) => {
+              const out: Record<string, string> = {};
+              t.columns.forEach((col) => {
+                const rawVal = row[col.name];
+                out[col.name] = privateCols.has(col.name)
+                  ? maskPrivateValue(rawVal)
+                  : rawVal === null || rawVal === undefined
+                  ? ''
+                  : String(rawVal);
+              });
+              return out;
+            });
+
+            return {
+              id: `supporting_${t.id}`,
+              title: t.namaData,
+              tableName: t.namaData,
+              columns: t.columns.map((col) => ({
+                id: col.id,
+                key: col.name,
+                name: col.name,
+                label: formatColumnHeading(col.name),
+              })),
+              rows,
+              fileName: t.latestFileName,
+              rowCount: rows.length,
+              uploadedAt: t.latestUploadedAt,
+            };
+          });
+
+        setSupportingTables(converted);
+      } catch {
+        // Ignore network failure
+      }
+    };
+    loadSupportingTables();
+    return () => {
+      active = false;
+    };
+  }, [effectiveProgram.id]);
   const [bencanaReport, setBencanaReport] = useState<{
     ringkasanUtama: typeof BENCANA_RINGKASAN_UTAMA;
     pengkinianData: typeof PENGKINIAN_BENCANA_DATA;
@@ -297,7 +404,7 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
     let active = true;
     const loadBencana = async () => {
       try {
-        const res = await fetch('/api/bencana');
+        const res = await fetch(`/api/bencana?_t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           if (active && json.data) {
@@ -318,44 +425,34 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
 
   // Table type defaults to tahunan if timeseries is not supported for this program
 
-  // Resolve annual row for this specific program (only this indicator appears in the annual table)
+  // Respect saved CMS annualTargets as authoritative so cleared years do not resurrect static baseline values
   const annualRowForProgram = useMemo(() => {
     const baseline = getIndicatorAnnualRow(effectiveProgram.id, effectiveProgram.pillarId);
     const customAnnual = (effectiveProgram as unknown as { annualTargets?: Record<string | number, { target?: string; capaian?: string }> })?.annualTargets;
-    if (customAnnual && typeof customAnnual === 'object') {
-      const mergedYears: Record<number, { target: string; capaian: string; percent?: string }> = {
-        ...(baseline?.years || {}),
-      };
-      let hasCustom = false;
+    if (customAnnual && typeof customAnnual === 'object' && Object.keys(customAnnual).length > 0) {
+      const resolvedYears: Record<number, { target: string; capaian: string; percent?: string }> = {};
       [2025, 2026, 2027, 2028, 2029].forEach((yr) => {
-        const entry = customAnnual[yr] || customAnnual[String(yr)];
-        if (entry && (entry.target || entry.capaian)) {
-          hasCustom = true;
-          const tVal = entry.target && entry.target.trim() ? entry.target.trim() : (mergedYears[yr]?.target || '—');
-          const cVal = entry.capaian && entry.capaian.trim() ? entry.capaian.trim() : (mergedYears[yr]?.capaian || '—');
-          let pct: string | undefined = mergedYears[yr]?.percent;
-          const tNum = parseMetricValue(tVal);
-          const cNum = parseMetricValue(cVal);
-          if (tNum !== null && cNum !== null && tNum > 0) {
-            pct = `${Math.round((cNum / tNum) * 1000) / 10}%`;
-          } else if (cVal === '—' || !cVal) {
-            pct = undefined;
-          }
-          mergedYears[yr] = {
-            target: tVal,
-            capaian: cVal,
-            percent: pct,
-          };
+        const entry = customAnnual[yr] ?? customAnnual[String(yr)];
+        const tVal = entry?.target && entry.target.trim() ? entry.target.trim() : '—';
+        const cVal = entry?.capaian && entry.capaian.trim() ? entry.capaian.trim() : '—';
+        let pct: string | undefined = undefined;
+        const tNum = parseMetricValue(tVal);
+        const cNum = parseMetricValue(cVal);
+        if (tNum !== null && cNum !== null && tNum > 0) {
+          pct = `${Math.round((cNum / tNum) * 1000) / 10}%`;
         }
-      });
-      if (hasCustom) {
-        return {
-          id: effectiveProgram.id,
-          name: effectiveProgram.title,
-          unit: effectiveProgram.unit,
-          years: mergedYears,
+        resolvedYears[yr] = {
+          target: tVal,
+          capaian: cVal,
+          percent: pct,
         };
-      }
+      });
+      return {
+        id: effectiveProgram.id,
+        name: effectiveProgram.title,
+        unit: effectiveProgram.unit,
+        years: resolvedYears,
+      };
     }
     return baseline;
   }, [effectiveProgram]);
@@ -670,12 +767,13 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
       }
 
       case 'custom_excel': {
-        const tables =
+        const baseTables =
           effectiveProgram.customExcelTables && effectiveProgram.customExcelTables.length > 0
             ? effectiveProgram.customExcelTables
             : effectiveProgram.customExcelTable
             ? [effectiveProgram.customExcelTable]
             : [];
+        const tables = [...supportingTables, ...baseTables];
 
         if (tables.length === 0) return null;
 

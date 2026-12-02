@@ -1,7 +1,6 @@
 import {
   SupersetEmbedConfig,
   CustomExcelTableData,
-  MapMarkersExcelData,
   DetailSectionId,
 } from '@/types/cms';
 
@@ -74,7 +73,6 @@ export interface ProgramDetailData {
   supersetEmbed?: SupersetEmbedConfig;
   customExcelTable?: CustomExcelTableData;
   customExcelTables?: CustomExcelTableData[];
-  mapMarkersExcel?: MapMarkersExcelData;
   detailSectionOrder?: DetailSectionId[];
 }
 

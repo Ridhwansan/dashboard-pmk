@@ -16,9 +16,7 @@ export default async function PilarDetailPage({
   params: Promise<{ pillarId: string }>;
 }) {
   const { pillarId: rawPillarId } = await params;
-  const pillarId: PillarId = VALID_PILLARS.includes(rawPillarId as PillarId)
-    ? (rawPillarId as PillarId)
-    : 'pendidikan';
+  const pillarId: PillarId = (rawPillarId?.trim() || 'pendidikan') as PillarId;
 
   return (
     <Suspense fallback={<div className="py-12 text-center text-slate-500">Memuat rincian pilar...</div>}>

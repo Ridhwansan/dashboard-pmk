@@ -30,9 +30,9 @@ function DashboardLayoutContent({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Front / Landing page is active when on /dashboard/eksekutif without ?view parameter (or ?view=landing)
+  // Front / Landing page is active when on /dashboard without ?view parameter (or ?view=landing)
   const isFrontPage =
-    (pathname === '/dashboard/eksekutif' || pathname === '/dashboard') &&
+    (pathname === '/dashboard' || pathname === '/dashboard/eksekutif') &&
     (!view || view === 'landing');
 
   return (

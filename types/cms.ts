@@ -84,19 +84,8 @@ export interface CustomExcelTableData {
   templateFileBase64?: string;
   fileName?: string;
   rowCount: number;
-  uploadedAt?: string;       // ISO timestamp log when excel was uploaded
-  lastUploadedAt?: string;   // Alias for uploadedAt
-}
-
-// ---------------------------------------------------------------------------
-// Spatial Map Coordinates Uploaded via Excel
-// ---------------------------------------------------------------------------
-export interface MapMarkersExcelData {
-  markers: MapPointMarker[];
-  fileName?: string;
-  markerCount: number;
-  uploadedAt?: string;       // ISO timestamp log when map markers were uploaded
-  lastUploadedAt?: string;   // Alias for uploadedAt
+  uploadedAt?: string;
+  lastUploadedAt?: string;
 }
 
 export interface CmsCardItem {
@@ -125,7 +114,46 @@ export interface CmsCardItem {
   supersetEmbed?: SupersetEmbedConfig;
   customExcelTable?: CustomExcelTableData;
   customExcelTables?: CustomExcelTableData[];
-  mapMarkersExcel?: MapMarkersExcelData;
   detailSectionOrder?: DetailSectionId[];
+}
+
+export type SupportingColumnType = 'TEXT' | 'NUMERIC' | 'BIGINT' | 'DATE';
+
+export interface SupportingDataColumn {
+  id: string;
+  name: string;
+  dataType: SupportingColumnType;
+  required: boolean;
+  isPrivate: boolean;
+}
+
+export interface SupportingDataTemplateItem {
+  id: string;
+  cardId: string;
+  pillarId: string;
+  programTitle: string;
+  namaData: string;
+  namaTabelDwh: string;
+  kelompok: string;
+  deskripsi?: string;
+  columns: SupportingDataColumn[];
+  latestRows?: Record<string, string | number | null>[];
+  latestFileName?: string;
+  latestUploadedAt?: string;
+  uploadCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SupportingDataUploadItem {
+  id: string;
+  templateId: string;
+  namaData: string;
+  fileName: string;
+  uploadedBy: string;
+  status: 'Berhasil' | 'Gagal' | string;
+  keterangan: string;
+  rowCount: number;
+  createdAt: string;
 }
 

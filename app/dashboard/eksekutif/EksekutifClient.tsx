@@ -6,6 +6,7 @@ import { LandingChoiceSection } from '@/components/organisms/LandingChoiceSectio
 import { IkhtisarView } from '@/components/organisms/IkhtisarView';
 import { IndonesiaMap } from '@/components/organisms/IndonesiaMap';
 import { PillarId } from '@/types/dashboard';
+import { MapPillarId } from '@/data/mapIndicators';
 
 export function EksekutifClient() {
   const router = useRouter();
@@ -14,15 +15,15 @@ export function EksekutifClient() {
   const pillarParam = (searchParams.get('pillar') as PillarId) || 'pendidikan';
 
   const handleSelectIkhtisar = (targetPillar: PillarId = 'pendidikan') => {
-    router.push(`/dashboard/eksekutif?view=ikhtisar&pillar=${targetPillar}`);
+    router.push(`/dashboard?view=ikhtisar&pillar=${targetPillar}`);
   };
 
   const handleSelectProfilWilayah = () => {
-    router.push('/dashboard/eksekutif?view=profil-wilayah');
+    router.push('/dashboard?view=profil-wilayah');
   };
 
   const handleBackToLanding = () => {
-    router.push('/dashboard/eksekutif');
+    router.push('/dashboard');
   };
 
   // View: Ikhtisar 4 Pilar
@@ -33,17 +34,23 @@ export function EksekutifClient() {
         onBackToLanding={handleBackToLanding}
         onSwitchToProfilWilayah={handleSelectProfilWilayah}
         onPillarChange={(p) => {
-          router.replace(`/dashboard/eksekutif?view=ikhtisar&pillar=${p}`, { scroll: false });
+          router.replace(`/dashboard?view=ikhtisar&pillar=${p}`, { scroll: false });
         }}
       />
     );
   }
 
-  // View: PKPN Wilayah
   if (view === 'profil-wilayah') {
+    const mapPillar: MapPillarId =
+      pillarParam === 'pendidikan' ||
+        pillarParam === 'kesehatan' ||
+        pillarParam === 'bencana' ||
+        pillarParam === 'kemiskinan'
+        ? (pillarParam as MapPillarId)
+        : 'pendidikan';
     return (
       <IndonesiaMap
-        initialPillar={pillarParam}
+        initialPillar={mapPillar}
         onBackToLanding={handleBackToLanding}
         onSwitchToIkhtisar={() => handleSelectIkhtisar('pendidikan')}
       />
