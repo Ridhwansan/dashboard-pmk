@@ -5,16 +5,19 @@ import { ChevronRight, X } from 'lucide-react';
 import { ProgramDetailPageView } from './ProgramDetailPageView';
 import { ProgramDetailData, KendalaDetailItem, MonthlyDataPoint, DataUpdateLogItem, getProgramDetailData } from '@/data/programDetailData';
 import { useCmsCards } from '@/lib/useCmsCards';
+import { resolveCardForYear } from '@/lib/resolveCardForYear';
 
 interface BencanaDetailViewProps {
   onBackToHome: () => void;
   category?: string;
+  selectedYear?: number;
   onCategoryChange?: (category: string) => void;
   onDetailOpenChange?: (isOpen: boolean) => void;
 }
 
 export const BencanaDetailView: React.FC<BencanaDetailViewProps> = ({
   category = 'PKPN',
+  selectedYear = 2026,
   onCategoryChange,
   onDetailOpenChange,
 }) => {
@@ -95,15 +98,17 @@ export const BencanaDetailView: React.FC<BencanaDetailViewProps> = ({
               totalCount: 0,
             };
 
+      const resolved = resolveCardForYear(c, selectedYear);
+
       return {
         id: c.slug || c.id,
         chipLabel: c.category,
         title: c.title,
-        value: c.value,
+        value: resolved.value,
         unit: c.unit,
-        status: c.status,
-        target: c.target,
-        percent: c.percent !== null && c.percent !== undefined ? c.percent : undefined,
+        status: resolved.status,
+        target: resolved.target,
+        percent: resolved.percent,
         subtext: c.subtext,
         isMilestone: c.isMilestone,
         milestoneContent: c.milestoneContent,
@@ -111,7 +116,7 @@ export const BencanaDetailView: React.FC<BencanaDetailViewProps> = ({
         issueData,
       };
     });
-  }, [cmsCards]);
+  }, [cmsCards, selectedYear]);
 
   // If a program detail is selected, render it as its own full page
   if (selectedProgramId) {
@@ -166,6 +171,7 @@ export const BencanaDetailView: React.FC<BencanaDetailViewProps> = ({
         category={category}
         initialSection={activeKendalaId ? 'kendala' : 'overview'}
         highlightKendalaId={activeKendalaId}
+        initialYear={selectedYear}
       />
     );
   }

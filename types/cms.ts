@@ -117,7 +117,7 @@ export interface CmsCardItem {
   detailSectionOrder?: DetailSectionId[];
 }
 
-export type SupportingColumnType = 'TEXT' | 'NUMERIC' | 'BIGINT' | 'DATE';
+export type SupportingColumnType = 'TEXT' | 'DECIMAL' | 'BIGINT' | 'DATE';
 
 export interface SupportingDataColumn {
   id: string;

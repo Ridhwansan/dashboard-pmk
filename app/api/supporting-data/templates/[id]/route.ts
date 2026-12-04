@@ -13,7 +13,7 @@ const NO_STORE = {
   Expires: '0',
 };
 
-const VALID_TYPES: SupportingColumnType[] = ['TEXT', 'NUMERIC', 'BIGINT', 'DATE'];
+const VALID_TYPES: SupportingColumnType[] = ['TEXT', 'DECIMAL', 'BIGINT', 'DATE'];
 const IDENTIFIER_REGEX = /^[a-z0-9_]+$/;
 
 interface RouteContext {
@@ -48,7 +48,7 @@ export async function PUT(request: Request, context: RouteContext) {
       const normalized = String(body.namaTabelDwh).trim().toLowerCase();
       if (!normalized || !IDENTIFIER_REGEX.test(normalized)) {
         return NextResponse.json(
-          { error: 'Nama tabel di DWH hanya boleh berisi huruf kecil, angka, dan underscore (_).' },
+          { error: 'Nama tabel di Database hanya boleh berisi huruf kecil, angka, dan underscore (_).' },
           { status: 400 }
         );
       }

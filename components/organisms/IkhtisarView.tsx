@@ -13,8 +13,11 @@ import {
   ShieldAlert,
   TrendingDown,
   Layers,
+  ChevronDown,
+  Calendar,
 } from 'lucide-react';
 import { ExecutivePdfButton } from '@/components/molecules/ExecutivePdfButton';
+import { AVAILABLE_YEARS, PeriodYear } from '@/data/pillarAgregatData';
 
 interface IkhtisarViewProps {
   initialPillar?: PillarId;
@@ -89,6 +92,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
   const [apiPillars, setApiPillars] = useState<ApiPillarRecord[] | null>(null);
   const [activePillar, setActivePillar] = useState<PillarId>(initialPillar);
   const [selectedCategory, setSelectedCategory] = useState<string>('PKPN');
+  const [selectedYear, setSelectedYear] = useState<PeriodYear>(2026);
   const [isDetailActive, setIsDetailActive] = useState<boolean>(false);
 
   useEffect(() => {
@@ -181,7 +185,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-3.5">
+          <div className="border-t border-slate-100 pt-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <nav
               role="tablist"
               aria-label="Pilih Tab Pilar"
@@ -228,6 +232,33 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
                 );
               })}
             </nav>
+
+            {/* Filter Tahun di sisi kanan ujung (space-between dengan pilihan pilar) */}
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              <label
+                htmlFor="ikhtisar-filter-tahun"
+                className="text-xs font-semibold text-slate-500 whitespace-nowrap"
+              >
+                Tahun:
+              </label>
+              <div className="relative">
+                <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0" />
+                <select
+                  id="ikhtisar-filter-tahun"
+                  aria-label="Filter Tahun Indikator"
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(Number(e.target.value) as PeriodYear)}
+                  className="h-[44px] appearance-none pl-9 pr-9 bg-slate-50 hover:bg-white text-slate-800 border border-slate-200/90 hover:border-slate-300 rounded-xl text-xs sm:text-sm font-bold shadow-2xs transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                >
+                  {AVAILABLE_YEARS.map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 shrink-0" />
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -242,6 +273,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
           <PendidikanDetailView
             onBackToHome={onBackToLanding}
             category={selectedCategory}
+            selectedYear={selectedYear}
             onCategoryChange={setSelectedCategory}
             onDetailOpenChange={setIsDetailActive}
           />
@@ -249,6 +281,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
           <KesehatanDetailView
             onBackToHome={onBackToLanding}
             category={selectedCategory}
+            selectedYear={selectedYear}
             onCategoryChange={setSelectedCategory}
             onDetailOpenChange={setIsDetailActive}
           />
@@ -256,6 +289,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
           <BencanaDetailView
             onBackToHome={onBackToLanding}
             category={selectedCategory}
+            selectedYear={selectedYear}
             onCategoryChange={setSelectedCategory}
             onDetailOpenChange={setIsDetailActive}
           />
@@ -263,6 +297,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
           <KemiskinanDetailView
             onBackToHome={onBackToLanding}
             category={selectedCategory}
+            selectedYear={selectedYear}
             onCategoryChange={setSelectedCategory}
             onDetailOpenChange={setIsDetailActive}
           />
@@ -272,6 +307,7 @@ export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
             pillarName={activePillarTab?.label || activePillar}
             pillarDescription={activePillarTab?.description}
             category={selectedCategory}
+            selectedYear={selectedYear}
             onCategoryChange={setSelectedCategory}
             onDetailOpenChange={setIsDetailActive}
           />

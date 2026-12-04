@@ -12,7 +12,7 @@ const NO_STORE = {
   Expires: '0',
 };
 
-const VALID_TYPES: SupportingColumnType[] = ['TEXT', 'NUMERIC', 'BIGINT', 'DATE'];
+const VALID_TYPES: SupportingColumnType[] = ['TEXT', 'DECIMAL', 'BIGINT', 'DATE'];
 const IDENTIFIER_REGEX = /^[a-z0-9_]+$/;
 
 function validateColumns(raw: unknown): { ok: true; columns: SupportingDataColumn[] } | { ok: false; error: string } {
@@ -92,7 +92,7 @@ export async function POST(request: Request) {
     }
     if (!namaTabelDwh || !IDENTIFIER_REGEX.test(namaTabelDwh)) {
       return NextResponse.json(
-        { error: 'Nama tabel di DWH hanya boleh berisi huruf kecil, angka, dan underscore (_).' },
+        { error: 'Nama tabel di Database hanya boleh berisi huruf kecil, angka, dan underscore (_).' },
         { status: 400 }
       );
     }

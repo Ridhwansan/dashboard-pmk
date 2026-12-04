@@ -49,10 +49,10 @@ export const SupersetEmbedView: React.FC<SupersetEmbedViewProps> = ({
         <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
           <div className="space-y-0.5 min-w-0">
             <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
-              {config.title || defaultTitle || 'Visualisasi Analitik Apache Superset'}
+              {config.title || defaultTitle || 'Embedded Dashboard'}
             </h3>
             <p className="text-xs text-slate-600 font-normal">
-              {defaultSubtitle || 'Dasbor analitik interaktif terintegrasi langsung dari Apache Superset Kemenko PMK'}
+              {defaultSubtitle || 'Visualisasi analitik interaktif yang disematkan pada halaman detail program'}
             </p>
           </div>
 
@@ -74,7 +74,7 @@ export const SupersetEmbedView: React.FC<SupersetEmbedViewProps> = ({
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-hidden"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                <span className="hidden sm:inline">Buka di Superset</span>
+                <span className="hidden sm:inline">Buka di Tab Baru</span>
               </a>
             )}
           </div>

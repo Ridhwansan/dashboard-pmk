@@ -40,13 +40,13 @@ function validateAndCoerceCell(
     return { ok: true, value: Number(cleaned) };
   }
 
-  if (col.dataType === 'NUMERIC') {
+  if (col.dataType === 'DECIMAL' || (col.dataType as string) === 'NUMERIC') {
     const normalized = str.includes(',') && !str.includes('.') ? str.replace(',', '.') : str.replace(/,/g, '');
     const num = Number(normalized);
     if (Number.isNaN(num)) {
       return {
         ok: false,
-        error: `Baris ${rowIndex}: kolom "${col.name}" (NUMERIC) harus berupa angka, diterima "${str}".`,
+        error: `Baris ${rowIndex}: kolom "${col.name}" (DECIMAL) harus berupa angka desimal, diterima "${str}".`,
       };
     }
     return { ok: true, value: num };

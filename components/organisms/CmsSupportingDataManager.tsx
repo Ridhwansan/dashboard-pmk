@@ -38,7 +38,7 @@ interface CmsSupportingDataManagerProps {
   onSuccessToast: (msg: string) => void;
 }
 
-const DATA_TYPES: SupportingColumnType[] = ['TEXT', 'NUMERIC', 'BIGINT', 'DATE'];
+const DATA_TYPES: SupportingColumnType[] = ['TEXT', 'DECIMAL', 'BIGINT', 'DATE'];
 const ITEMS_PER_PAGE = 10;
 
 function sanitizeIdentifier(val: string): string {
@@ -194,7 +194,12 @@ export const CmsSupportingDataManager: React.FC<CmsSupportingDataManagerProps> =
     setNamaTabelDwh(tpl.namaTabelDwh);
     setDeskripsi(tpl.deskripsi || '');
     setColumns(
-      tpl.columns.length > 0 ? tpl.columns.map((c) => ({ ...c })) : [createEmptyColumn()]
+      tpl.columns.length > 0
+        ? tpl.columns.map((c) => ({
+            ...c,
+            dataType: (c.dataType as string) === 'NUMERIC' ? 'DECIMAL' : c.dataType,
+          }))
+        : [createEmptyColumn()]
     );
     setFormError(null);
     setSubView('form');
@@ -226,7 +231,7 @@ export const CmsSupportingDataManager: React.FC<CmsSupportingDataManagerProps> =
     }
     const cleanTable = sanitizeIdentifier(namaTabelDwh);
     if (!cleanTable) {
-      setFormError('Nama tabel di DWH wajib diisi (huruf kecil, angka, underscore).');
+      setFormError('Nama tabel di Database wajib diisi (huruf kecil, angka, underscore).');
       return;
     }
 
@@ -439,37 +444,46 @@ export const CmsSupportingDataManager: React.FC<CmsSupportingDataManagerProps> =
               </StyledSelect>
             </div>
 
-            {activeUploadTemplate && (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      {activeUploadTemplate.namaData}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {activeUploadTemplate.columns.length} kolom
-                      {activeUploadTemplate.columns.some((c) => c.required)
-                        ? ` • ${activeUploadTemplate.columns.filter((c) => c.required).length} wajib`
-                        : ''}
-                      {activeUploadTemplate.columns.some((c) => c.isPrivate)
-                        ? ` • ${activeUploadTemplate.columns.filter((c) => c.isPrivate).length} data pribadi`
-                        : ''}
-                    </div>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    {activeUploadTemplate ? activeUploadTemplate.namaData : 'Template Excel Resmi'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadExcelTemplate(activeUploadTemplate)}
-                    className="h-8 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5 shrink-0 text-[#4F83CC]" />
-                    <span>Template .xlsx</span>
-                  </button>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {activeUploadTemplate ? (
+                      <>
+                        {activeUploadTemplate.columns.length} kolom
+                        {activeUploadTemplate.columns.some((c) => c.required)
+                          ? ` • ${activeUploadTemplate.columns.filter((c) => c.required).length} wajib`
+                          : ''}
+                        {activeUploadTemplate.columns.some((c) => c.isPrivate)
+                          ? ` • ${activeUploadTemplate.columns.filter((c) => c.isPrivate).length} data pribadi`
+                          : ''}
+                      </>
+                    ) : (
+                      'Pilih pilar dan tabel terlebih dahulu untuk mengunduh template.'
+                    )}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  disabled={!activeUploadTemplate}
+                  onClick={() =>
+                    activeUploadTemplate && handleDownloadExcelTemplate(activeUploadTemplate)
+                  }
+                  className="h-9 px-3.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 font-bold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#4F83CC]" />
+                  <span>Download Template</span>
+                </button>
+              </div>
+              {activeUploadTemplate && (
                 <div className="text-[11px] font-mono text-slate-500 break-words leading-relaxed">
                   {activeUploadTemplate.columns.map((c) => c.name).join(', ')}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -759,7 +773,7 @@ export const CmsSupportingDataManager: React.FC<CmsSupportingDataManagerProps> =
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-1.5">
                   <span>
-                    Nama tabel di DWH <span className="text-rose-500">*</span>
+                    Nama tabel di Database <span className="text-rose-500">*</span>
                   </span>
                   {isTableLocked && (
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-semibold text-slate-500">
@@ -1010,7 +1024,7 @@ export const CmsSupportingDataManager: React.FC<CmsSupportingDataManagerProps> =
             <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
               <th className="py-3 px-4 w-12 text-center">No</th>
               <th className="py-3 px-4">Nama Data &amp; Program</th>
-              <th className="py-3 px-4">Nama Tabel di DWH</th>
+              <th className="py-3 px-4">Nama Tabel di Database</th>
               <th className="py-3 px-4">Kelompok</th>
               <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4 text-right w-40">Aksi</th>

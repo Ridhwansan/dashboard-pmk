@@ -104,13 +104,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => {
                   setIsUserMenuOpen(false);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs md:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                className={`px-3 py-2 rounded-xl text-xs md:text-sm font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap ${
                   isIkhtisarActive
                     ? 'text-blue-600 font-bold bg-blue-50/70'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
                 }`}
               >
-                <BarChart3 className={`h-4 w-4 ${isIkhtisarActive ? 'text-blue-600' : 'text-slate-500'}`} />
+                <BarChart3 className={`h-4 w-4 shrink-0 ${isIkhtisarActive ? 'text-blue-600' : 'text-slate-500'}`} />
                 <span>Ikhtisar</span>
               </Link>
 
@@ -120,13 +120,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={() => {
                   setIsUserMenuOpen(false);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs md:text-sm font-semibold transition-colors cursor-pointer flex items-center gap-2 ${
+                className={`px-3 py-2 rounded-xl text-xs md:text-sm font-semibold transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap ${
                   isProfilWilayahActive
                     ? 'text-blue-600 font-bold bg-blue-50/70'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70'
                 }`}
               >
-                <Map className={`h-4 w-4 ${isProfilWilayahActive ? 'text-blue-600' : 'text-slate-500'}`} />
+                <Map className={`h-4 w-4 shrink-0 ${isProfilWilayahActive ? 'text-blue-600' : 'text-slate-500'}`} />
                 <span>PKPN Wilayah</span>
               </Link>
             </nav>

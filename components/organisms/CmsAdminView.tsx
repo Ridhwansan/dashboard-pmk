@@ -36,7 +36,6 @@ import {
   CheckCheck,
   GripVertical,
   AlertTriangle,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   CmsCardItem,
@@ -55,7 +54,6 @@ import {
 } from '@/data/programDetailData';
 import { getIndicatorAnnualRow } from '@/data/pillarAgregatData';
 import { ExecutivePdfButton } from '@/components/molecules/ExecutivePdfButton';
-import { CmsBencanaManager } from './CmsBencanaManager';
 import { CmsSupportingDataManager } from './CmsSupportingDataManager';
 
 export type PillarTab = 'all' | string;
@@ -69,7 +67,6 @@ export type CmsViewMode =
   | 'pdf-settings'
   | 'pillars'
   | 'kendala'
-  | 'bencana'
   | 'supporting-list'
   | 'supporting-upload';
 
@@ -250,7 +247,7 @@ export const CmsAdminView: React.FC = () => {
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [savingSection, setSavingSection] = useState<
-    'identitas' | 'metrik' | 'deskripsi' | 'rincian' | 'superset' | null
+    'identitas' | 'metrik' | 'target' | 'capaian' | 'embed' | null
   >(null);
 
   // Pagination for Indicator Table (10 items / page)
@@ -370,7 +367,7 @@ export const CmsAdminView: React.FC = () => {
   const [draggedKendalaItem, setDraggedKendalaItem] = useState<{ cardId: string; index: number } | null>(null);
   const [dragOverKendalaItem, setDragOverKendalaItem] = useState<{ cardId: string; index: number } | null>(null);
 
-  const [formActiveTab, setFormActiveTab] = useState<'info' | 'rincian' | 'superset'>('info');
+  const [formActiveTab, setFormActiveTab] = useState<'info' | 'target' | 'capaian' | 'embed'>('info');
 
   // Cards Table Drag & Drop Reordering
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
@@ -698,13 +695,8 @@ export const CmsAdminView: React.FC = () => {
     }
   };
 
-  // Unified metric input handlers (auto-thousands for numbers, free text/percent preserved)
   const handleCapaianInputChange = (raw: string) => {
     setCapaianInput(formatSmartMetricInput(raw));
-  };
-
-  const handleTargetInputChange = (raw: string) => {
-    setTargetInput(formatSmartMetricInput(raw));
   };
 
   // Annual & Monthly Rincian handlers
@@ -717,6 +709,9 @@ export const CmsAdminView: React.FC = () => {
         [field]: formatted,
       },
     }));
+    if (year === 2026 && field === 'target') {
+      setTargetInput(formatted);
+    }
   };
 
   const handleMonthlyRowChange = (
@@ -1387,14 +1382,13 @@ export const CmsAdminView: React.FC = () => {
       title: '',
       updatedAt: new Date().toISOString(),
     });
-    showToast('Embed Apache Superset dikosongkan.');
+    showToast('Embedded Dashboard dikosongkan.');
   };
 
-  // Helpers to build metric & monthly payloads cleanly (reused by per-card and full save)
   const buildMetricFields = () => {
     const finalUnit = formData.unit.trim();
     const rawCapaian = capaianInput.trim();
-    const rawTarget = targetInput.trim();
+    const rawTarget = (annualRows[2026]?.target || targetInput || '').trim();
 
     const parsedCapaian = parseNumericMetric(rawCapaian);
     const parsedTarget = parseNumericMetric(rawTarget);
@@ -1460,11 +1454,9 @@ export const CmsAdminView: React.FC = () => {
     return cleanedMonthlyData;
   };
 
-  // Save a single card section independently
   const handleSaveCardSection = async (
-    section: 'identitas' | 'metrik' | 'deskripsi' | 'rincian' | 'superset'
+    section: 'identitas' | 'metrik' | 'target' | 'capaian' | 'embed'
   ) => {
-    // Creating a new card requires title & pillarId first
     if (viewMode === 'create' || !editingCardId) {
       if (!formData.title.trim()) {
         alert('Judul indikator / program wajib diisi terlebih dahulu sebelum menyimpan.');
@@ -1522,7 +1514,6 @@ export const CmsAdminView: React.FC = () => {
       return;
     }
 
-    // Partial update for existing card
     let patch: Record<string, unknown> = {};
     let sectionLabel = 'Perubahan';
 
@@ -1542,8 +1533,11 @@ export const CmsAdminView: React.FC = () => {
         unit: formData.unit.trim(),
         picKementerian: formData.picKementerian.trim(),
         order: formData.order,
+        subtext: formData.subtext,
+        description: formData.description,
+        isActive: formData.isActive,
       };
-      sectionLabel = 'Identitas program';
+      sectionLabel = 'Identitas program & pilar';
     } else if (section === 'metrik') {
       const metricFields = buildMetricFields();
       patch = {
@@ -1553,22 +1547,23 @@ export const CmsAdminView: React.FC = () => {
         isMilestone: metricFields.isMilestone,
         milestoneContent: metricFields.milestoneContent,
       };
-      sectionLabel = 'Metrik kartu depan';
-    } else if (section === 'deskripsi') {
+      sectionLabel = 'Capaian kartu depan';
+    } else if (section === 'target') {
+      const metricFields = buildMetricFields();
       patch = {
-        subtext: formData.subtext,
-        description: formData.description,
-        isActive: formData.isActive,
+        annualTargets: annualRows,
+        target: metricFields.target,
+        percent: metricFields.percent,
       };
-      sectionLabel = 'Judul & deskripsi program';
-    } else if (section === 'rincian') {
+      sectionLabel = 'Rincian target tahunan';
+    } else if (section === 'capaian') {
       const cleanedMonthlyData = buildCleanedMonthlyData();
       patch = {
         annualTargets: annualRows,
         monthlyData: cleanedMonthlyData,
       };
-      sectionLabel = 'Rincian target & capaian';
-    } else if (section === 'superset') {
+      sectionLabel = 'Rincian capaian';
+    } else if (section === 'embed') {
       patch = {
         supersetEmbed: {
           ...supersetEmbed,
@@ -1576,7 +1571,7 @@ export const CmsAdminView: React.FC = () => {
           heightPx: 450,
         },
       };
-      sectionLabel = 'Embed Superset';
+      sectionLabel = 'Embedded Dashboard';
     }
 
     setSavingSection(section);
@@ -2080,7 +2075,7 @@ export const CmsAdminView: React.FC = () => {
             >
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="h-4 w-4 shrink-0 stroke-[1.75]" />
-                <span>Isu &amp; Kendala</span>
+                <span>Kendala &amp; Tindak Lanjut</span>
               </div>
               <span
                 className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
@@ -2089,24 +2084,6 @@ export const CmsAdminView: React.FC = () => {
               >
                 {allKendalaRows.length}
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('bencana');
-                setMobileSidebarOpen(false);
-              }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                viewMode === 'bencana'
-                  ? 'bg-[#4F83CC] text-white shadow-xs font-bold'
-                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <ShieldAlert className="h-4 w-4 shrink-0 stroke-[1.75]" />
-                <span>Pengkinian Bencana</span>
-              </div>
             </button>
           </div>
 
@@ -2258,9 +2235,7 @@ export const CmsAdminView: React.FC = () => {
                   : viewMode === 'pillars'
                   ? 'Kelola Pilar'
                   : viewMode === 'kendala'
-                  ? 'Isu & Kendala'
-                  : viewMode === 'bencana'
-                  ? 'Pengkinian Bencana'
+                  ? 'Kendala & Tindak Lanjut'
                   : viewMode === 'supporting-list'
                   ? 'Daftar Data Pendukung'
                   : viewMode === 'supporting-upload'
@@ -2284,9 +2259,7 @@ export const CmsAdminView: React.FC = () => {
                 : viewMode === 'pillars'
                 ? 'Kelola Pilar Prioritas'
                 : viewMode === 'kendala'
-                ? `Kelola Isu & Kendala (${filteredKendalaRows.length})`
-                : viewMode === 'bencana'
-                ? 'Kelola Pengkinian Data Bencana'
+                ? `Kendala & Tindak Lanjut (${filteredKendalaRows.length})`
                 : viewMode === 'supporting-list'
                 ? 'Daftar Data Pendukung'
                 : viewMode === 'supporting-upload'
@@ -2347,7 +2320,7 @@ export const CmsAdminView: React.FC = () => {
                 className="h-10 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs cursor-pointer transition-colors"
               >
                 <Plus className="h-4 w-4 shrink-0 stroke-[2]" />
-                <span>Tambah Isu / Kendala</span>
+                <span>Tambah Kendala &amp; Tindak Lanjut</span>
               </button>
             )}
 
@@ -2459,7 +2432,7 @@ export const CmsAdminView: React.FC = () => {
                         setKendalaPillarFilter(e.target.value);
                         setKendalaProgramFilter('all');
                       }}
-                      className="h-9 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
+                      className="h-10 w-full pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
                     >
                       <option value="all">Semua Pilar</option>
                       {pillars.map((p) => (
@@ -2468,7 +2441,7 @@ export const CmsAdminView: React.FC = () => {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
 
                   {/* Filter Program */}
@@ -2477,7 +2450,7 @@ export const CmsAdminView: React.FC = () => {
                       aria-label="Filter Program"
                       value={kendalaProgramFilter}
                       onChange={(e) => setKendalaProgramFilter(e.target.value)}
-                      className="h-9 w-full pl-3 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
+                      className="h-10 w-full pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all appearance-none cursor-pointer"
                     >
                       <option value="all">Semua Program</option>
                       {kendalaFilterPrograms.map((prog) => (
@@ -2486,28 +2459,28 @@ export const CmsAdminView: React.FC = () => {
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
 
                 {/* Search Input */}
                 <div className="relative w-full lg:w-80">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 shrink-0" />
                   <input
                     type="text"
                     value={kendalaSearchQuery}
                     onChange={(e) => setKendalaSearchQuery(e.target.value)}
                     placeholder="Cari kendala, tindak lanjut, K/L, atau program..."
-                    className="h-9 w-full pl-9 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all"
+                    className="h-10 w-full pl-10 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] transition-all"
                   />
                   {kendalaSearchQuery && (
                     <button
                       type="button"
                       onClick={() => setKendalaSearchQuery('')}
                       aria-label="Hapus pencarian"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-5 w-5 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   )}
                 </div>
@@ -2521,7 +2494,7 @@ export const CmsAdminView: React.FC = () => {
                       <th className="py-3 px-4 w-24 text-center">
                         {kendalaProgramFilter !== 'all' && !kendalaSearchQuery.trim() ? 'Urutan' : 'No'}
                       </th>
-                      <th className="py-3 px-4 min-w-[260px]">Isu &amp; Kendala</th>
+                      <th className="py-3 px-4 min-w-[260px]">Kendala &amp; Tindak Lanjut</th>
                       <th className="py-3 px-4 min-w-[210px]">Program PKPN &amp; Pilar</th>
                       <th className="py-3 px-4 min-w-[140px]">K/L Terkait</th>
                       <th className="py-3 px-4 w-24 text-right">Aksi</th>
@@ -2532,8 +2505,8 @@ export const CmsAdminView: React.FC = () => {
                       <tr>
                         <td colSpan={5} className="py-12 text-center text-slate-500">
                           {allKendalaRows.length === 0
-                            ? 'Belum ada isu atau kendala yang tercatat. Klik "Tambah Isu / Kendala" untuk membuat baru.'
-                            : 'Tidak ada isu atau kendala yang sesuai dengan filter pencarian.'}
+                            ? 'Belum ada kendala yang tercatat. Klik "Tambah Kendala & Tindak Lanjut" untuk membuat baru.'
+                            : 'Tidak ada kendala yang sesuai dengan filter pencarian.'}
                         </td>
                       </tr>
                     ) : (
@@ -2656,7 +2629,7 @@ export const CmsAdminView: React.FC = () => {
                                   type="button"
                                   onClick={() => openEditKendalaModal(row.cardId, row.indexInCard, row.item)}
                                   className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer shrink-0"
-                                  title="Edit Isu & Kendala"
+                                  title="Edit Kendala & Tindak Lanjut"
                                 >
                                   <Pencil className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
@@ -2666,7 +2639,7 @@ export const CmsAdminView: React.FC = () => {
                                     handleRemoveKendala(row.cardId, row.indexInCard, row.item.title)
                                   }
                                   className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
-                                  title="Hapus Isu & Kendala"
+                                  title="Hapus Kendala & Tindak Lanjut"
                                 >
                                   <Trash2 className="h-3.5 w-3.5 shrink-0 stroke-[2]" />
                                 </button>
@@ -2691,7 +2664,7 @@ export const CmsAdminView: React.FC = () => {
                   <strong className="text-slate-900">
                     {Math.min(kendalaCurrentPage * itemsPerPage, filteredKendalaRows.length)}
                   </strong>{' '}
-                  dari <strong className="text-slate-900">{filteredKendalaRows.length}</strong> isu &amp; kendala
+                  dari <strong className="text-slate-900">{filteredKendalaRows.length}</strong> kendala &amp; tindak lanjut
                 </div>
                 {kendalaTotalPages > 1 && (
                   <div className="flex items-center gap-1.5">
@@ -2823,13 +2796,13 @@ export const CmsAdminView: React.FC = () => {
           {viewMode === 'list' && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
               {/* Unified Table Header with Filters & Search (No extra card-in-card) */}
-              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 {/* Category Filter Chips */}
-                <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+                <div className="inline-flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80 shrink-0 self-start lg:self-auto overflow-x-auto max-w-full">
                   <button
                     type="button"
                     onClick={() => setSelectedCategory('all')}
-                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                       selectedCategory === 'all'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -2841,7 +2814,7 @@ export const CmsAdminView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedCategory('PKPN')}
-                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                       selectedCategory === 'PKPN'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -2853,7 +2826,7 @@ export const CmsAdminView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedCategory('Isu Strategis')}
-                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                       selectedCategory === 'Isu Strategis'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -2865,7 +2838,7 @@ export const CmsAdminView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedCategory('RPJMN')}
-                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`h-8 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                       selectedCategory === 'RPJMN'
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -2875,48 +2848,53 @@ export const CmsAdminView: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Pillar Filter Dropdown */}
-                <div className="relative min-w-[200px]">
-                  <select
-                    value={selectedPillar}
-                    onChange={(e) => {
-                      setSelectedPillar(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    className="h-10 w-full pl-3.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all appearance-none cursor-pointer"
-                  >
-                    <option value="all">Semua Pilar ({cards.length})</option>
-                    {pillars.map((p) => {
-                      const count = cards.filter((c) => c.pillarId === p.id).length;
-                      return (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({count})
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
-                </div>
-
-                {/* Quick Search Bar */}
-                <div className="relative w-full md:w-80">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 stroke-[1.75]" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari indikator, K/L, target..."
-                    className="h-10 w-full pl-10 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                {/* Right Group: Pillar Filter beside Quick Search Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
+                  {/* Pillar Filter Dropdown */}
+                  <div className="relative w-full sm:w-52 shrink-0">
+                    <select
+                      aria-label="Filter Pilar"
+                      value={selectedPillar}
+                      onChange={(e) => {
+                        setSelectedPillar(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="h-10 w-full pl-3.5 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 hover:border-slate-300 focus:bg-white focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all appearance-none cursor-pointer"
                     >
-                      ✕
-                    </button>
-                  )}
+                      <option value="all">Semua Pilar ({cards.length})</option>
+                      {pillars.map((p) => {
+                        const count = cards.filter((c) => c.pillarId === p.id).length;
+                        return (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({count})
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
+
+                  {/* Quick Search Bar */}
+                  <div className="relative w-full sm:w-72">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 stroke-[1.75] shrink-0" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari indikator, K/L, target..."
+                      className="h-10 w-full pl-10 pr-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-5 w-5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5 shrink-0" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -3195,7 +3173,7 @@ export const CmsAdminView: React.FC = () => {
             <div className="max-w-4xl mx-auto space-y-6">
               {/* Form Navigation Tabs (3 Focused Tabs) */}
               <div className="bg-white p-2 rounded-2xl border border-slate-200 shadow-2xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => setFormActiveTab('info')}
@@ -3210,26 +3188,38 @@ export const CmsAdminView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setFormActiveTab('rincian')}
+                    onClick={() => setFormActiveTab('target')}
                     className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      formActiveTab === 'rincian'
+                      formActiveTab === 'target'
                         ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
                     }`}
                   >
-                    <span>2. Rincian Target &amp; Capaian</span>
+                    <span>2. Rincian Target</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setFormActiveTab('superset')}
+                    onClick={() => setFormActiveTab('capaian')}
                     className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      formActiveTab === 'superset'
+                      formActiveTab === 'capaian'
                         ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
                     }`}
                   >
-                    <span>3. Embed Superset</span>
+                    <span>3. Rincian Capaian</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFormActiveTab('embed')}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      formActiveTab === 'embed'
+                        ? 'bg-blue-50 text-blue-700 shadow-2xs border border-blue-200/80 font-extrabold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-transparent'
+                    }`}
+                  >
+                    <span>4. Embedded Dashboard</span>
                   </button>
                 </div>
               </div>
@@ -3368,40 +3358,92 @@ export const CmsAdminView: React.FC = () => {
                         </p>
                       </div>
 
+                      <div className="pt-2 border-t border-slate-100 space-y-4">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Sub-judul / Ringkasan Program
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={formData.subtext}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, subtext: e.target.value }))}
+                            placeholder="Ringkasan singkat capaian dan fokus program..."
+                            className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Deskripsi Lengkap Program
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={formData.description}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+                            placeholder="Uraian rinci dasar pelaksanaan dan kebijakan pengawalan Kemenko PMK..."
+                            className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                          />
+                        </div>
+
+                        <div className="pt-2 flex items-center justify-between border-t border-slate-100">
+                          <div>
+                            <label htmlFor="card-is-active" className="text-xs font-bold text-slate-900 block cursor-pointer">
+                              Tampilkan di Dashboard Utama
+                            </label>
+                            <span className="text-[11px] text-slate-500">
+                              Indikator akan langsung ditampilkan pada ikhtisar dan detail dashboard eksekutif.
+                            </span>
+                          </div>
+                          <input
+                            id="card-is-active"
+                            type="checkbox"
+                            checked={formData.isActive}
+                            onChange={(e) => setFormData((prev) => ({ ...prev, isActive: e.target.checked }))}
+                            className="h-5 w-5 accent-[#4F83CC] rounded-md cursor-pointer"
+                          />
+                        </div>
+                      </div>
+
                       <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
                         <button
                           type="button"
                           disabled={savingSection !== null || isSaving}
                           onClick={() => handleSaveCardSection('identitas')}
-                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                         >
                           {savingSection === 'identitas' ? (
                             <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                               <span>Menyimpan...</span>
                             </>
                           ) : (
                             <>
-                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
-                              <span>Simpan Identitas</span>
+                              <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
+                              <span>Simpan Identitas Program &amp; Pilar</span>
                             </>
                           )}
                         </button>
                       </div>
                     </div>
 
-                    {/* Metrik Kartu Depan Dashboard */}
                     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                      <div className="border-b border-slate-100 pb-3">
-                        <h2 className="text-sm font-bold text-slate-900">
-                          Metrik Kartu Depan Dashboard
-                        </h2>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          Capaian realisasi dan target kinerja utama yang tampil pada kartu ringkasan dashboard depan.
-                        </p>
+                      <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <h2 className="text-sm font-bold text-slate-900">
+                            Capaian Kartu Depan Dashboard
+                          </h2>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Target otomatis mengikuti isian Target Tahun 2026 pada tab Rincian Target.
+                          </p>
+                        </div>
+                        {formLivePercentage !== null && (
+                          <span className="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 tabular-nums self-start sm:self-auto">
+                            {formLivePercentage}% Tercapai
+                          </span>
+                        )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1.5">
                             Capaian Realisasi <span className="text-rose-600">*</span>
@@ -3420,26 +3462,23 @@ export const CmsAdminView: React.FC = () => {
                         </div>
 
                         <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-xs font-bold text-slate-700">
-                              Target Kinerja <span className="text-rose-600">*</span>
-                            </label>
-                            {formLivePercentage !== null && (
-                              <span className="text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 tabular-nums">
-                                {formLivePercentage}% Tercapai
-                              </span>
-                            )}
+                          <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                            Target Acuan 2026 (Otomatis dari Rincian Target)
+                          </label>
+                          <div className="h-10 w-full px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 tabular-nums flex items-center justify-between">
+                            <span className="truncate">
+                              {annualRows[2026]?.target || targetInput || 'Belum ditetapkan'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setFormActiveTab('target')}
+                              className="text-[11px] font-bold text-[#4F83CC] hover:text-[#3f72bb] whitespace-nowrap ml-2 cursor-pointer"
+                            >
+                              Atur Target
+                            </button>
                           </div>
-                          <input
-                            type="text"
-                            required
-                            value={targetInput}
-                            onChange={(e) => handleTargetInputChange(e.target.value)}
-                            placeholder="Contoh: 201.026 atau 100%"
-                            className="h-10 w-full px-3.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                          />
                           <p className="text-[11px] text-slate-400 mt-1">
-                            Persentase capaian dihitung otomatis jika capaian dan target berupa angka.
+                            Perubahan target dilakukan pada tab 2. Rincian Target.
                           </p>
                         </div>
                       </div>
@@ -3449,89 +3488,17 @@ export const CmsAdminView: React.FC = () => {
                           type="button"
                           disabled={savingSection !== null || isSaving}
                           onClick={() => handleSaveCardSection('metrik')}
-                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                         >
                           {savingSection === 'metrik' ? (
                             <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                               <span>Menyimpan...</span>
                             </>
                           ) : (
                             <>
-                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
-                              <span>Simpan Metrik</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Judul & Deskripsi Program */}
-                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-4">
-                      <h2 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
-                        Judul &amp; Deskripsi Program
-                      </h2>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          Sub-judul / Ringkasan Program
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={formData.subtext}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, subtext: e.target.value }))}
-                          placeholder="Ringkasan singkat capaian dan fokus program..."
-                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                          Deskripsi Lengkap Program
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={formData.description}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                          placeholder="Uraian rinci dasar pelaksanaan dan kebijakan pengawalan Kemenko PMK..."
-                          className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                        />
-                      </div>
-
-                      <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                        <div>
-                          <label htmlFor="card-is-active" className="text-xs font-bold text-slate-900 block cursor-pointer">
-                            Tampilkan di Dashboard Utama
-                          </label>
-                          <span className="text-[11px] text-slate-500">
-                            Indikator akan langsung ditampilkan pada ikhtisar dan detail dashboard eksekutif.
-                          </span>
-                        </div>
-                        <input
-                          id="card-is-active"
-                          type="checkbox"
-                          checked={formData.isActive}
-                          onChange={(e) => setFormData((prev) => ({ ...prev, isActive: e.target.checked }))}
-                          className="h-5 w-5 accent-[#4F83CC] rounded-md cursor-pointer"
-                        />
-                      </div>
-
-                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
-                        <button
-                          type="button"
-                          disabled={savingSection !== null || isSaving}
-                          onClick={() => handleSaveCardSection('deskripsi')}
-                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          {savingSection === 'deskripsi' ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              <span>Menyimpan...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
-                              <span>Simpan Deskripsi</span>
+                              <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
+                              <span>Simpan Capaian</span>
                             </>
                           )}
                         </button>
@@ -3540,19 +3507,101 @@ export const CmsAdminView: React.FC = () => {
                   </div>
                 )}
 
-                {/* TAB 2: RINCIAN TARGET & CAPAIAN (TAHUNAN 2025–2029 & BULANAN) */}
-                {formActiveTab === 'rincian' && (
+                {formActiveTab === 'target' && (
+                  <div className="space-y-6">
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
+                      <div className="border-b border-slate-100 pb-4">
+                        <h2 className="text-sm font-bold text-slate-900">
+                          Tabel Rincian Target Tahunan (2025-2029)
+                        </h2>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Sasaran target tahunan yang menjadi acuan perhitungan persentase capaian{formData.title ? ` • ${formData.title}` : ''}. Target 2026 otomatis digunakan pada kartu depan dashboard.
+                        </p>
+                      </div>
+
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold">
+                              <th className="py-3 px-4 min-w-[200px]">Periode / Tahun</th>
+                              <th className="py-3 px-4 text-right min-w-[220px]">
+                                Target ({formData.unit || 'Satuan'})
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 bg-white">
+                            {ANNUAL_YEARS.map((yr) => {
+                              const row = annualRows[yr] || { target: '', capaian: '' };
+                              const isCurrentYear = yr === 2026;
+
+                              return (
+                                <tr
+                                  key={yr}
+                                  className={isCurrentYear ? 'bg-blue-50/30' : 'hover:bg-slate-50/50'}
+                                >
+                                  <td className="py-3 px-4 font-bold text-slate-900">
+                                    <div className="flex items-center gap-2">
+                                      <span>Tahun {yr}</span>
+                                      {isCurrentYear && (
+                                        <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-700 text-[10px] font-extrabold uppercase tracking-wide">
+                                          Tahun Berjalan
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-4">
+                                    <input
+                                      type="text"
+                                      aria-label={`Target Tahun ${yr}`}
+                                      value={row.target}
+                                      onChange={(e) => handleAnnualRowChange(yr, 'target', e.target.value)}
+                                      placeholder="—"
+                                      className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="pt-4 border-t border-slate-100 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSection !== null || isSaving}
+                          onClick={() => handleSaveCardSection('target')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          {savingSection === 'target' ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                              <span>Menyimpan...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
+                              <span>Simpan Target</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {formActiveTab === 'capaian' && (
                   <div className="space-y-6">
                     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-5">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                         <div>
                           <h2 className="text-sm font-bold text-slate-900">
                             {rincianSubTab === 'tahunan'
-                              ? 'Tabel Rincian Tahunan (2025–2029)'
-                              : `Tabel Rincian Bulanan (${rincianMonthlyYear})`}
+                              ? 'Tabel Rincian Capaian Tahunan (2025-2029)'
+                              : `Tabel Rincian Capaian Bulanan (${rincianMonthlyYear})`}
                           </h2>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Sasaran Target dan Capaian RPJMN 2025–2029{formData.title ? ` • ${formData.title}` : ''}
+                            Isi realisasi capaian per periode; target acuan diambil otomatis dari tab Rincian Target{formData.title ? ` • ${formData.title}` : ''}.
                           </p>
                         </div>
 
@@ -3582,15 +3631,14 @@ export const CmsAdminView: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* SUB-TAB A: TAHUNAN 2025–2029 */}
                       {rincianSubTab === 'tahunan' && (
                         <div className="overflow-x-auto rounded-xl border border-slate-200">
                           <table className="w-full text-left text-xs border-collapse">
                             <thead>
                               <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-600 font-bold">
                                 <th className="py-3 px-4 min-w-[180px]">Periode / Tahun</th>
-                                <th className="py-3 px-4 text-right min-w-[180px]">
-                                  Target ({formData.unit || 'Satuan'})
+                                <th className="py-3 px-4 text-right min-w-[160px]">
+                                  Target Acuan ({formData.unit || 'Satuan'})
                                 </th>
                                 <th className="py-3 px-4 text-right min-w-[180px]">
                                   Capaian ({formData.unit || 'Satuan'})
@@ -3624,15 +3672,8 @@ export const CmsAdminView: React.FC = () => {
                                         )}
                                       </div>
                                     </td>
-                                    <td className="py-2.5 px-4">
-                                      <input
-                                        type="text"
-                                        aria-label={`Target Tahun ${yr}`}
-                                        value={row.target}
-                                        onChange={(e) => handleAnnualRowChange(yr, 'target', e.target.value)}
-                                        placeholder="—"
-                                        className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
-                                      />
+                                    <td className="py-3 px-4 text-right font-semibold text-slate-500 tabular-nums">
+                                      {row.target?.trim() ? row.target : '—'}
                                     </td>
                                     <td className="py-2.5 px-4">
                                       <input
@@ -3641,7 +3682,7 @@ export const CmsAdminView: React.FC = () => {
                                         value={row.capaian}
                                         onChange={(e) => handleAnnualRowChange(yr, 'capaian', e.target.value)}
                                         placeholder="—"
-                                        className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
+                                        className="h-9 w-full px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal hover:border-slate-300 focus:outline-hidden focus:border-[#4F83CC] focus:ring-1 focus:ring-[#4F83CC] transition-all"
                                       />
                                     </td>
                                     <td className="py-3 px-4 text-right tabular-nums">
@@ -3670,7 +3711,6 @@ export const CmsAdminView: React.FC = () => {
                         </div>
                       )}
 
-                      {/* SUB-TAB B: BULANAN (JAN–DES) */}
                       {rincianSubTab === 'bulanan' && (
                         <div className="space-y-4">
                           <div className="flex items-center justify-between flex-wrap gap-2">
@@ -3729,7 +3769,7 @@ export const CmsAdminView: React.FC = () => {
                                           )
                                         }
                                         placeholder="—"
-                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-blue-600"
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-[#4F83CC]"
                                       />
                                     </td>
                                     <td className="py-2 px-4">
@@ -3746,7 +3786,7 @@ export const CmsAdminView: React.FC = () => {
                                           )
                                         }
                                         placeholder="—"
-                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-blue-600"
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-right tabular-nums placeholder:text-slate-400 placeholder:font-normal focus:outline-hidden focus:border-[#4F83CC]"
                                       />
                                     </td>
                                     <td className="py-2 px-4">
@@ -3763,7 +3803,7 @@ export const CmsAdminView: React.FC = () => {
                                           )
                                         }
                                         placeholder="Opsional..."
-                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-blue-600"
+                                        className="h-8 w-full px-2.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:border-[#4F83CC]"
                                       />
                                     </td>
                                   </tr>
@@ -3778,18 +3818,18 @@ export const CmsAdminView: React.FC = () => {
                         <button
                           type="button"
                           disabled={savingSection !== null || isSaving}
-                          onClick={() => handleSaveCardSection('rincian')}
-                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          onClick={() => handleSaveCardSection('capaian')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                         >
-                          {savingSection === 'rincian' ? (
+                          {savingSection === 'capaian' ? (
                             <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                               <span>Menyimpan...</span>
                             </>
                           ) : (
                             <>
-                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
-                              <span>Simpan Rincian</span>
+                              <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
+                              <span>Simpan Capaian</span>
                             </>
                           )}
                         </button>
@@ -3798,17 +3838,16 @@ export const CmsAdminView: React.FC = () => {
                   </div>
                 )}
 
-                {/* TAB 3: EMBED APACHE SUPERSET */}
-                {formActiveTab === 'superset' && (
+                {formActiveTab === 'embed' && (
                   <div className="space-y-6">
                     <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs space-y-6">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                         <div>
                           <h2 className="text-sm font-bold text-slate-900">
-                            Embed Apache Superset
+                            Embedded Dashboard
                           </h2>
                           <p className="text-[11px] text-slate-600 mt-1">
-                            Salin kode iframe atau URL eksplorasi Superset analitik resmi Kemenko PMK untuk disematkan di halaman detail program.
+                            Salin kode iframe atau URL dashboard analitik eksternal untuk disematkan pada halaman detail program.
                           </p>
                         </div>
 
@@ -3821,16 +3860,15 @@ export const CmsAdminView: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Input Iframe Code / URL / UUID */}
                       <div className="space-y-2">
                         <label className="text-xs font-bold text-slate-700 block">
-                          Kode Tag &lt;iframe&gt; / Tautan Superset / UUID
+                          Kode Tag &lt;iframe&gt; / URL Dashboard
                         </label>
                         <textarea
                           rows={4}
                           value={supersetEmbed.iframeCode || supersetEmbed.srcUrl || supersetEmbed.url || ''}
                           onChange={(e) => handleSupersetEmbedCodeChange(e.target.value)}
-                          placeholder='<iframe width="600" height="400" seamless frameBorder="0" scrolling="no" src="https://superset.kemenkopmk.go.id/superset/explore/p/BQpgLPvgJMo/?standalone=1&height=400"></iframe> atau tempel URL langsung'
+                          placeholder='<iframe width="600" height="400" frameBorder="0" src="https://..."></iframe> atau tempel URL dashboard langsung'
                           className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 focus:outline-hidden focus:border-[#4F83CC] focus:bg-white transition-colors"
                         />
                         <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 flex-wrap gap-2">
@@ -3842,13 +3880,12 @@ export const CmsAdminView: React.FC = () => {
                           </span>
                           {supersetEmbed.uuid && (
                             <span className="font-mono bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md font-bold text-[10px]">
-                              UUID: {supersetEmbed.uuid}
+                              ID: {supersetEmbed.uuid}
                             </span>
                           )}
                         </div>
                       </div>
 
-                      {/* Actions toolbar */}
                       <div className="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
                         <div className="flex items-center gap-2">
                           {(supersetEmbed.srcUrl || supersetEmbed.url) && (
@@ -3856,9 +3893,9 @@ export const CmsAdminView: React.FC = () => {
                               href={supersetEmbed.srcUrl || supersetEmbed.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="h-8 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              className="h-8 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                             >
-                              <ExternalLink className="w-3.5 h-3.5" />
+                              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                               <span>Uji Tautan di Tab Baru</span>
                             </a>
                           )}
@@ -3868,18 +3905,17 @@ export const CmsAdminView: React.FC = () => {
                           <button
                             type="button"
                             onClick={handleClearSupersetEmbed}
-                            className="h-8 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="h-8 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
                             <span>Kosongkan Embed</span>
                           </button>
                         )}
                       </div>
 
-                      {/* Live Preview Box */}
                       <div className="pt-2 space-y-2">
                         <span className="text-xs font-bold text-slate-700 block">
-                          Pratinjau Tampilan Embed Superset:
+                          Pratinjau Tampilan Embedded Dashboard:
                         </span>
                         {supersetEmbed.srcUrl || supersetEmbed.url ? (
                           <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100">
@@ -3890,17 +3926,17 @@ export const CmsAdminView: React.FC = () => {
                               seamless
                               frameBorder="0"
                               scrolling="no"
-                              title="Pratinjau Superset"
+                              title="Pratinjau Embedded Dashboard"
                               className="w-full bg-white"
                             />
                           </div>
                         ) : (
                           <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl space-y-1">
                             <p className="text-xs font-semibold text-slate-600">
-                              Belum ada tautan Superset yang disematkan.
+                              Belum ada tautan Embedded Dashboard yang disematkan.
                             </p>
                             <p className="text-[11px] text-slate-400">
-                              Jika belum ada URL/kode embed, visualisasi Superset tidak akan ditampilkan pada halaman detail (tanpa ruang kosong).
+                              Jika belum ada URL atau kode embed, panel ini tidak akan ditampilkan pada halaman detail.
                             </p>
                           </div>
                         )}
@@ -3910,18 +3946,18 @@ export const CmsAdminView: React.FC = () => {
                         <button
                           type="button"
                           disabled={savingSection !== null || isSaving}
-                          onClick={() => handleSaveCardSection('superset')}
-                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          onClick={() => handleSaveCardSection('embed')}
+                          className="h-9 px-4 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-2xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
                         >
-                          {savingSection === 'superset' ? (
+                          {savingSection === 'embed' ? (
                             <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                               <span>Menyimpan...</span>
                             </>
                           ) : (
                             <>
-                              <Check className="h-3.5 w-3.5 stroke-[2.25]" />
-                              <span>Simpan Embed</span>
+                              <Check className="h-3.5 w-3.5 shrink-0 stroke-[2.25]" />
+                              <span>Simpan Embedded Dashboard</span>
                             </>
                           )}
                         </button>
@@ -3929,78 +3965,6 @@ export const CmsAdminView: React.FC = () => {
                     </div>
                   </div>
                 )}
-
-                {/* Form Action & Step Navigation Footer */}
-                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {formActiveTab === 'rincian' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('info')}
-                        className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        ← Kembali ke Ringkasan
-                      </button>
-                    )}
-                    {formActiveTab === 'superset' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('rincian')}
-                        className="h-10 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        ← Kembali ke Rincian Target
-                      </button>
-                    )}
-                    {formActiveTab === 'info' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('rincian')}
-                        className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        Lanjut ke Rincian Target &amp; Capaian →
-                      </button>
-                    )}
-                    {formActiveTab === 'rincian' && (
-                      <button
-                        type="button"
-                        onClick={() => setFormActiveTab('superset')}
-                        className="h-10 px-4 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        Lanjut ke Embed Superset →
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('list')}
-                      className="h-10 px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors"
-                    >
-                      {viewMode === 'edit' ? 'Kembali ke Daftar' : 'Batal'}
-                    </button>
-
-                    {viewMode === 'create' && (
-                      <button
-                        type="submit"
-                        disabled={isSaving || savingSection !== null}
-                        className="h-10 px-6 rounded-xl bg-[#4F83CC] hover:bg-[#3f72bb] active:bg-[#33609f] disabled:bg-slate-300 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer transition-colors"
-                      >
-                        {isSaving ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            <span>Menyimpan...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Check className="h-4 w-4 stroke-[2]" />
-                            <span>Buat Program Baru</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
               </form>
             </div>
           )}
@@ -4066,12 +4030,6 @@ export const CmsAdminView: React.FC = () => {
                   </button>
                 </div>
               </form>
-            </div>
-          )}
-
-          {viewMode === 'bencana' && (
-            <div className="max-w-5xl">
-              <CmsBencanaManager onSuccessToast={showToast} />
             </div>
           )}
 
@@ -4655,7 +4613,7 @@ export const CmsAdminView: React.FC = () => {
             <div className="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  {editingKendalaSource !== null ? 'Edit Isu & Kendala' : 'Tambah Isu & Kendala Baru'}
+                  {editingKendalaSource !== null ? 'Edit Kendala & Tindak Lanjut' : 'Tambah Kendala & Tindak Lanjut'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Pilih program PKPN tujuan dan isi rincian kendala beserta tindak lanjut.

@@ -149,11 +149,11 @@ export async function createSupportingTemplate(data: {
       'code' in err &&
       (err as { code?: string }).code === 'P2002'
     ) {
-      throw new Error(`Nama tabel DWH "${data.namaTabelDwh}" sudah digunakan.`);
+      throw new Error(`Nama tabel di Database "${data.namaTabelDwh}" sudah digunakan.`);
     }
     const all = readJsonFile<SupportingDataTemplateItem>(TEMPLATES_JSON_PATH);
     if (all.some((t) => t.namaTabelDwh === data.namaTabelDwh)) {
-      throw new Error(`Nama tabel DWH "${data.namaTabelDwh}" sudah digunakan.`);
+      throw new Error(`Nama tabel di Database "${data.namaTabelDwh}" sudah digunakan.`);
     }
     const now = new Date().toISOString();
     const item: SupportingDataTemplateItem = {
@@ -245,7 +245,7 @@ export async function updateSupportingTemplate(
       'code' in err &&
       (err as { code?: string }).code === 'P2002'
     ) {
-      throw new Error(`Nama tabel DWH "${nextNamaTabel}" sudah digunakan.`);
+      throw new Error(`Nama tabel di Database "${nextNamaTabel}" sudah digunakan.`);
     }
     const all = readJsonFile<SupportingDataTemplateItem>(TEMPLATES_JSON_PATH);
     const idx = all.findIndex((t) => t.id === id);

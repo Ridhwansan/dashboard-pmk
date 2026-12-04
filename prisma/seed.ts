@@ -2,10 +2,6 @@ import { prisma } from '../lib/prisma';
 import { INITIAL_CMS_CARDS } from '../data/initialCmsCards';
 import { getProgramDetailData } from '../data/programDetailData';
 import { SUG_LOCATIONS } from '../data/mapIndicators';
-import {
-  BENCANA_RINGKASAN_UTAMA,
-  PENGKINIAN_BENCANA_DATA,
-} from '../data/bencanaPengkinianData';
 
 
 const DEFAULT_USERS = [
@@ -128,21 +124,7 @@ export async function seedAllData() {
       },
     });
   }
-  console.log('✓ [4/5] Sebaran Lokasi SUG seeded');
-
-  await prisma.bencanaReport.upsert({
-    where: { id: 'default' },
-    update: {
-      ringkasanUtama: BENCANA_RINGKASAN_UTAMA as unknown as object,
-      pengkinianData: PENGKINIAN_BENCANA_DATA as unknown as object,
-    },
-    create: {
-      id: 'default',
-      ringkasanUtama: BENCANA_RINGKASAN_UTAMA as unknown as object,
-      pengkinianData: PENGKINIAN_BENCANA_DATA as unknown as object,
-    },
-  });
-  console.log('✓ [5/5] Laporan & Pengkinian Bencana Nasional seeded');
+  console.log('✓ [4/4] Sebaran Lokasi SUG seeded');
 
   console.log('=== SELURUH DATA BERHASIL DIMIGRASIKAN KE DATABASE POSTGRESQL ===');
 }

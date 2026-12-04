@@ -11,12 +11,14 @@ import {
   getProgramDetailData,
 } from '@/data/programDetailData';
 import { useCmsCards } from '@/lib/useCmsCards';
+import { resolveCardForYear } from '@/lib/resolveCardForYear';
 
 interface DynamicPillarDetailViewProps {
   pillarId: string;
   pillarName: string;
   pillarDescription?: string;
   category?: string;
+  selectedYear?: number;
   onCategoryChange?: (category: string) => void;
   onDetailOpenChange?: (isOpen: boolean) => void;
 }
@@ -26,6 +28,7 @@ export const DynamicPillarDetailView: React.FC<DynamicPillarDetailViewProps> = (
   pillarName,
   pillarDescription,
   category = 'PKPN',
+  selectedYear = 2026,
   onCategoryChange,
   onDetailOpenChange,
 }) => {
@@ -84,15 +87,17 @@ export const DynamicPillarDetailView: React.FC<DynamicPillarDetailViewProps> = (
               totalCount: 0,
             };
 
+      const resolved = resolveCardForYear(c, selectedYear);
+
       return {
         id: c.slug || c.id,
         chipLabel: c.category,
         title: c.title,
-        value: c.value,
+        value: resolved.value,
         unit: c.unit,
-        status: c.status,
-        target: c.target,
-        percent: c.percent !== null && c.percent !== undefined ? c.percent : undefined,
+        status: resolved.status,
+        target: resolved.target,
+        percent: resolved.percent,
         subtext: c.subtext,
         isMilestone: c.isMilestone,
         milestoneContent: c.milestoneContent,
@@ -100,7 +105,7 @@ export const DynamicPillarDetailView: React.FC<DynamicPillarDetailViewProps> = (
         issueData,
       };
     });
-  }, [cmsCards]);
+  }, [cmsCards, selectedYear]);
 
   if (selectedProgramId) {
     const selectedCard = cmsCards.find((c) => (c.slug || c.id) === selectedProgramId);
@@ -154,6 +159,7 @@ export const DynamicPillarDetailView: React.FC<DynamicPillarDetailViewProps> = (
         category={category}
         initialSection={activeKendalaId ? 'kendala' : 'overview'}
         highlightKendalaId={activeKendalaId}
+        initialYear={selectedYear}
       />
     );
   }

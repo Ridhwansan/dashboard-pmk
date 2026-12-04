@@ -8,10 +8,6 @@ import { getProgramDetailData } from '../data/programDetailData';
 import { DEFAULT_USERS } from './auth';
 import { DASHBOARD_META } from '../data/dashboardData';
 import { SUG_LOCATIONS, SugLocation } from '../data/mapIndicators';
-import {
-  BENCANA_RINGKASAN_UTAMA,
-  PENGKINIAN_BENCANA_DATA,
-} from '../data/bencanaPengkinianData';
 import { CmsPillarItem } from '../types/cms';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -1148,93 +1144,6 @@ export async function deleteExistingUser(id: string): Promise<boolean> {
   return false;
 }
 
-const BENCANA_JSON_FILE_PATH = path.join(DATA_DIR, 'bencanaReportData.json');
-
-export async function getBencanaData() {
-  const useDb = await testPrismaConnection();
-  if (useDb) {
-    try {
-      const report = await prisma.bencanaReport.findUnique({ where: { id: 'default' } });
-      if (report) {
-        return {
-          ringkasanUtama: report.ringkasanUtama,
-          pengkinianData: report.pengkinianData,
-          vervalData: report.vervalData,
-        };
-      }
-    } catch {
-      // Fall back to local JSON or static baseline
-    }
-  }
-  try {
-    if (fs.existsSync(BENCANA_JSON_FILE_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(BENCANA_JSON_FILE_PATH, 'utf-8'));
-      if (parsed && parsed.ringkasanUtama && Array.isArray(parsed.pengkinianData)) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Ignore corrupt local fallback
-  }
-  return {
-    ringkasanUtama: BENCANA_RINGKASAN_UTAMA,
-    pengkinianData: PENGKINIAN_BENCANA_DATA,
-    vervalData: null,
-  };
-}
-
-export async function updateBencanaData(payload: {
-  ringkasanUtama: unknown;
-  pengkinianData: unknown;
-  vervalData?: unknown;
-}) {
-  const useDb = await testPrismaConnection();
-  if (useDb) {
-    try {
-      const saved = await prisma.bencanaReport.upsert({
-        where: { id: 'default' },
-        update: {
-          ringkasanUtama: payload.ringkasanUtama as object,
-          pengkinianData: payload.pengkinianData as object,
-          ...(payload.vervalData !== undefined && payload.vervalData !== null
-            ? { vervalData: payload.vervalData as object }
-            : {}),
-        },
-        create: {
-          id: 'default',
-          ringkasanUtama: payload.ringkasanUtama as object,
-          pengkinianData: payload.pengkinianData as object,
-          ...(payload.vervalData !== undefined && payload.vervalData !== null
-            ? { vervalData: payload.vervalData as object }
-            : {}),
-        },
-      });
-      return {
-        ringkasanUtama: saved.ringkasanUtama,
-        pengkinianData: saved.pengkinianData,
-        vervalData: saved.vervalData,
-      };
-    } catch {
-      isPrismaAvailable = false;
-    }
-  }
-
-  const next = {
-    ringkasanUtama: payload.ringkasanUtama,
-    pengkinianData: payload.pengkinianData,
-    vervalData: payload.vervalData ?? null,
-  };
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    fs.writeFileSync(BENCANA_JSON_FILE_PATH, JSON.stringify(next, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Failed to write bencanaReportData.json:', err);
-  }
-  return next;
-}
-
 interface PrismaSugLocation {
   provinceId: string;
   kodeBps: string;
@@ -1368,21 +1277,7 @@ export async function seedPrismaDatabase(): Promise<void> {
       });
     }
 
-    // 4. Seed Bencana Reports
-    await prisma.bencanaReport.upsert({
-      where: { id: 'default' },
-      update: {
-        ringkasanUtama: BENCANA_RINGKASAN_UTAMA as unknown as object,
-        pengkinianData: PENGKINIAN_BENCANA_DATA as unknown as object,
-      },
-      create: {
-        id: 'default',
-        ringkasanUtama: BENCANA_RINGKASAN_UTAMA as unknown as object,
-        pengkinianData: PENGKINIAN_BENCANA_DATA as unknown as object,
-      },
-    });
-
-    // 5. Seed SUG Locations
+    // Seed SUG Locations
     await prisma.sugLocation.deleteMany({});
     for (const loc of SUG_LOCATIONS) {
       await prisma.sugLocation.create({
