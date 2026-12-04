@@ -369,6 +369,7 @@ export const ProgramDetailPageView: React.FC<ProgramDetailPageViewProps> = ({
               id: `supporting_${t.id}`,
               title: t.namaData,
               tableName: t.namaData,
+              description: t.deskripsi,
               columns: t.columns.map((col) => ({
                 id: col.id,
                 key: col.name,

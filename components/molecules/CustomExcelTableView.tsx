@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Search, Download } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { CustomExcelTableData, CustomExcelColumn } from '@/types/cms';
-import { formatIndonesianDateTime, generateCustomTableCsv, downloadFile } from '@/lib/excelParser';
+import { formatIndonesianDateTime } from '@/lib/excelParser';
 
 interface CustomExcelTableViewProps {
   data?: CustomExcelTableData | null;
@@ -29,7 +29,6 @@ export const CustomExcelTableView: React.FC<CustomExcelTableViewProps> = ({ data
     return [];
   }, [rawColumns, rawRows]);
 
-  // Filter rows based on search query
   const filteredRows = useMemo(() => {
     if (!searchQuery.trim()) return rawRows;
     const q = searchQuery.toLowerCase().trim();
@@ -44,119 +43,87 @@ export const CustomExcelTableView: React.FC<CustomExcelTableViewProps> = ({ data
 
   const formattedTime = formatIndonesianDateTime(data.uploadedAt || data.lastUploadedAt);
 
-  const handleDownloadCsv = () => {
-    const csvContent = generateCustomTableCsv(columns, data.rows);
-    const filename = `${(data.title || data.tableName || 'Data_Indikator').replace(/\s+/g, '_')}.csv`;
-    downloadFile(filename, csvContent);
-  };
-
-  const handleDownloadTemplate = () => {
-    if (data.templateFileBase64 && data.templateFileName) {
-      const link = document.createElement('a');
-      link.href = data.templateFileBase64;
-      link.download = data.templateFileName;
-      link.click();
-    } else {
-      const csvContent = generateCustomTableCsv(columns, []);
-      const filename = `Template_${(data.title || data.tableName || 'Indikator').replace(/\s+/g, '_')}.csv`;
-      downloadFile(filename, csvContent);
-    }
-  };
-
   return (
-    <div className={`w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden flex flex-col ${className}`}>
-      {/* Header with Title, Timestamp, and Search */}
-      <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white">
-        <div className="space-y-0.5 min-w-0">
+    <div
+      className={`w-full bg-white rounded-2xl p-6 sm:p-7 border border-slate-200/90 shadow-2xs space-y-5 ${className}`}
+    >
+      {/* Header: Title on left, updated timestamp & search on right */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="min-w-0">
           <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
-            {data.title || data.tableName || 'Matriks Rincian Komponen & Data Khusus'}
+            {data.title || data.tableName || 'Data Pendukung'}
           </h3>
-          <p className="text-xs text-slate-600 font-normal truncate">
-            {data.fileName ? `Sumber file: ${data.fileName} • ` : ''}
-            Hasil unggahan template spreadsheet resmi
-          </p>
+          {data.description && (
+            <p className="text-xs text-slate-600 font-normal mt-0.5 line-clamp-2">
+              {data.description}
+            </p>
+          )}
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          {/* Timestamp Log Badge */}
-          <div className="inline-flex items-center px-3 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium">
-            <span>
-              Data dimutakhirkan: <strong>{formattedTime}</strong>
-              <span className="text-slate-500 ml-1">({data.rows.length} baris)</span>
-            </span>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+          {formattedTime && (
+            <div className="inline-flex items-center h-9 px-3 rounded-xl bg-slate-50 border border-slate-200/90 text-slate-600 text-xs font-medium whitespace-nowrap">
+              <span>
+                Dimutakhirkan: <strong className="text-slate-800">{formattedTime}</strong>
+              </span>
+            </div>
+          )}
 
-          {/* Search Box */}
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full sm:w-60">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari dalam tabel..."
-              className="h-8 pl-8 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-hidden focus:border-blue-600 transition-colors w-40 sm:w-52"
+              className="h-9 w-full pl-9 pr-8 text-xs font-medium bg-slate-50 hover:bg-white border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-hidden focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-5 w-5 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5 shrink-0" />
+              </button>
+            )}
           </div>
-
-          {/* Download Template button */}
-          <button
-            type="button"
-            onClick={handleDownloadTemplate}
-            title="Unduh format template spreadsheet resmi"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-hidden"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="hidden sm:inline">Unduh Template</span>
-          </button>
-
-          {/* Download CSV button */}
-          <button
-            type="button"
-            onClick={handleDownloadCsv}
-            title="Unduh data tabel dalam format CSV/Excel"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-hidden"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-500" />
-            <span className="hidden sm:inline">Unduh Data</span>
-          </button>
         </div>
       </div>
 
-      {/* Styled Table Container matching Image 3 (Light green header bar #70ad47 style) */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-[#70ad47] text-white font-extrabold border-b border-[#5b8c38]">
-              {columns.map((col, idx) => (
-                <th
-                  key={col.id || col.key || idx}
-                  style={col.width ? { width: col.width } : undefined}
-                  className={`py-3 px-4 font-bold text-xs tracking-wide uppercase border-r border-[#86bc61]/40 last:border-r-0 ${
-                    idx === 0 ? 'text-center' : ''
-                  }`}
-                >
-                  {col.label || col.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 bg-white">
-            {filteredRows.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="py-8 text-center text-slate-400 text-xs italic">
-                  Tidak ada data yang sesuai dengan pencarian &quot;{searchQuery}&quot;
-                </td>
+      {/* Table matching dashboard standard table layout */}
+      <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white shadow-2xs">
+        <div className="overflow-x-auto custom-scrollbar">
+          <table className="w-full text-left border-collapse text-xs md:text-sm">
+            <thead>
+              <tr className="bg-slate-50 text-slate-800 font-bold border-b border-slate-200/90">
+                {columns.map((col, idx) => (
+                  <th
+                    key={col.id || col.key || idx}
+                    style={col.width ? { width: col.width } : undefined}
+                    className="py-3.5 px-4 text-xs font-bold text-slate-800 tracking-wide border-r border-slate-200/80 last:border-r-0 whitespace-nowrap"
+                  >
+                    {col.label || col.name}
+                  </th>
+                ))}
               </tr>
-            ) : (
-              filteredRows.map((row, rowIdx) => {
-                // Highlight row 0 with subtle light green tint like Excel image 3
-                const isFirstRow = rowIdx === 0;
-                return (
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white font-medium">
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={columns.length}
+                    className="py-8 px-4 text-center text-slate-400 text-xs"
+                  >
+                    Tidak ada data yang sesuai dengan pencarian &quot;{searchQuery}&quot;
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row, rowIdx) => (
                   <tr
                     key={rowIdx}
-                    className={`transition-colors hover:bg-emerald-50/40 ${
-                      isFirstRow ? 'bg-[#f4f9f0]' : rowIdx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'
-                    }`}
+                    className="transition-colors hover:bg-slate-50/80"
                   >
                     {columns.map((col, colIdx) => {
                       const colLabel = col.label || col.name;
@@ -164,31 +131,25 @@ export const CustomExcelTableView: React.FC<CustomExcelTableViewProps> = ({ data
                       return (
                         <td
                           key={col.id || col.key || colIdx}
-                          className={`py-3 px-4 text-slate-800 font-medium align-top leading-relaxed border-r border-slate-200/70 last:border-r-0 whitespace-pre-line ${
-                            colIdx === 0 ? 'text-center font-bold text-slate-900 bg-slate-100/50' : ''
-                          }`}
+                          className="py-3.5 px-4 text-slate-800 align-top leading-relaxed border-r border-slate-100 last:border-r-0 whitespace-pre-line"
                         >
                           {val || '—'}
                         </td>
                       );
                     })}
                   </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      {/* Footer showing row count and status */}
-      <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-        <span>
-          Menampilkan <strong className="text-slate-800">{filteredRows.length}</strong> dari{' '}
-          <strong className="text-slate-800">{data.rows.length}</strong> baris data
-        </span>
-        <span className="text-slate-600 font-medium">
-          Format Tabel Terstruktur
-        </span>
+        <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-medium">
+          <span>
+            Menampilkan <strong className="text-slate-800">{filteredRows.length}</strong> dari{' '}
+            <strong className="text-slate-800">{data.rows.length}</strong> baris data
+          </span>
+        </div>
       </div>
     </div>
   );
