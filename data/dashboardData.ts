@@ -113,8 +113,8 @@ export const ORCHESTRATION_AGENDA = [
     summary: 'Peningkatan alokasi anggaran TB dari Kemenkeu; Pelibatan Faskes TNI Polri untuk CKG di Indonesia Timur; Percepatan 7 dokter spesialis dasar RSUD (Kemenkes & Kemendikti); Percepatan revisi Perpres 72/2021 Stunting (Bappenas).',
   },
   {
-    pillar: 'Ketahanan Bencana',
-    topic: 'Ketahanan Bencana',
+    pillar: 'Kebencanaan',
+    topic: 'Kebencanaan',
     summary: 'RTM Satgas PRRP Sumatera (kebutuhan huntap & lahan); Inpres pelaksanaan kegiatan strategis kewenangan daerah oleh pusat; Percepatan regulasi bantuan stimulan rumah rusak berat Rp70 juta secara nasional.',
   },
   {
@@ -141,12 +141,12 @@ export const PILLARS_DATA: Record<string, PillarData> = {
     title: 'Pilar Pendidikan',
     subtitle: 'Revitalisasi Sekolah | Digitalisasi | SNT | Sekolah Garuda | Studio Guru',
     summaryIndicators: [
-      { label: 'Revitalisasi Satuan Pendidikan', target: '80.282 satuan pendidikan', achievement: '36.669', percent: 45.7, statusType: 'warning', note: '2025: T: 12.825 | C: 17.508' },
-      { label: 'SNT operasional', target: '35 satuan pendidikan', achievement: '17', percent: 48.6, statusType: 'warning' },
-      { label: 'Sekolah Unggul Garuda Baru', target: '4 satuan pendidikan', achievement: '3', percent: 75, statusType: 'normal' },
-      { label: 'Sekolah Unggul Garuda Transformasi', target: '30 satuan pendidikan', achievement: '42 (2026: 30 | 2025: 12)', percent: 100, statusType: 'success' },
-      { label: 'Digitalisasi Pendidikan', target: '727.436 unit', achievement: '727.436 (100%)', percent: 100, statusType: 'success', note: 'Berproses disalurkan' },
-      { label: 'Indeks Modal Manusia (IMM)', target: '0.57', achievement: '0,562', note: 'Capaian 2025' },
+      { label: 'Revitalisasi Satuan Pendidikan', target: '80.282 satuan pendidikan', achievement: '36.669', percent: 45.7, statusType: 'warning', note: 'Capaian 2026' },
+      { label: 'Sekolah Nasional Terintegrasi (SNT)', target: '35 Sekolah', achievement: '17', percent: 45.9, statusType: 'warning', note: 'Capaian 2026' },
+      { label: 'Sekolah Unggul Garuda Baru', target: '4 Sekolah', achievement: '3', percent: 75, statusType: 'normal', note: 'Capaian 2026' },
+      { label: 'Sekolah Unggul Garuda Transformasi', target: '30 Sekolah', achievement: '30', percent: 100, statusType: 'success', note: 'Capaian 2025: 12; Capaian 2026: 30 (100%)' },
+      { label: 'Digitalisasi Pendidikan', target: '727.436 unit', achievement: '727.436', percent: 100, statusType: 'success', note: 'Capaian 2026 (Berproses disalurkan ke 316.535 sekolah)' },
+      { label: 'Studio Guru', target: 'Peluncuran Nov 2027', achievement: '1 Studio Pusat + 100 Konten', statusType: 'normal', note: 'Target Nov 2026: Peluncuran 1 Studio Pusat (Min. 100 Konten)' },
     ],
     kendalaHighlights: [
       'Pendidikan Gratis (kepastian postur anggaran, skema pembiayaan & regulasi).',
@@ -273,8 +273,8 @@ export const PILLARS_DATA: Record<string, PillarData> = {
   bencana: {
     id: 'bencana',
     number: 3,
-    name: '3. Pilar Ketahanan Bencana',
-    title: 'Pilar Ketahanan Bencana',
+    name: '3. Pilar Kebencanaan',
+    title: 'Pilar Kebencanaan',
     subtitle: 'Kesiapsiagaan · Penyelamatan · Pemulihan Pascabencana · KITA TANGGUH',
     summaryIndicators: [
       { label: 'Jumlah Bencana (tahun)', target: '—', achievement: '2.096 kejadian (Okt’26)', note: '2025: 3.176 kejadian bencana' },

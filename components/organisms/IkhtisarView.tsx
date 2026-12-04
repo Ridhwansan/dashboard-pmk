@@ -1,0 +1,221 @@
+'use client';
+
+import React, { useState } from 'react';
+import { PillarId } from '@/types/dashboard';
+import { PILLARS_DATA } from '@/data/dashboardData';
+import { PendidikanDetailView } from './PendidikanDetailView';
+import { KesehatanDetailView } from './KesehatanDetailView';
+import { BencanaDetailView } from './BencanaDetailView';
+import { KemiskinanDetailView } from './KemiskinanDetailView';
+import {
+  GraduationCap,
+  HeartPulse,
+  ShieldAlert,
+  TrendingDown,
+} from 'lucide-react';
+import { ExecutivePdfButton } from '@/components/molecules/ExecutivePdfButton';
+
+interface IkhtisarViewProps {
+  initialPillar?: PillarId;
+  onBackToLanding: () => void;
+  onSwitchToProfilWilayah: () => void;
+  onPillarChange?: (pillarId: PillarId) => void;
+}
+
+interface PillarTabItem {
+  id: PillarId;
+  label: string;
+  icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>;
+  activeBg: string;
+  inactiveIconColor: string;
+  brandColor: string;
+}
+
+const PILLAR_TABS: PillarTabItem[] = [
+  {
+    id: 'pendidikan',
+    label: 'Pendidikan',
+    icon: GraduationCap,
+    activeBg: 'bg-blue-600 text-white shadow-sm',
+    inactiveIconColor: 'text-blue-600',
+    brandColor: '#2563eb',
+  },
+  {
+    id: 'kesehatan',
+    label: 'Kesehatan',
+    icon: HeartPulse,
+    activeBg: 'bg-emerald-600 text-white shadow-sm',
+    inactiveIconColor: 'text-emerald-600',
+    brandColor: '#059669',
+  },
+  {
+    id: 'bencana',
+    label: 'Kebencanaan',
+    icon: ShieldAlert,
+    activeBg: 'bg-pillar-bencana text-white shadow-sm',
+    inactiveIconColor: 'text-pillar-bencana',
+    brandColor: '#7a4b27',
+  },
+  {
+    id: 'kemiskinan',
+    label: 'Penurunan Kemiskinan',
+    icon: TrendingDown,
+    activeBg: 'bg-rose-600 text-white shadow-sm',
+    inactiveIconColor: 'text-rose-600',
+    brandColor: '#e11d48',
+  },
+];
+
+export const IkhtisarView: React.FC<IkhtisarViewProps> = ({
+  initialPillar = 'pendidikan',
+  onBackToLanding,
+  onPillarChange,
+}) => {
+  const [activePillar, setActivePillar] = useState<PillarId>(initialPillar);
+  const [selectedCategory, setSelectedCategory] = useState<string>('PKPN');
+
+  const CATEGORY_OPTIONS = [
+    { id: 'PKPN', label: 'PKPN', disabled: false },
+    { id: 'Isu Strategis', label: 'Isu Strategis', disabled: false },
+    { id: 'RPJMN', label: 'RPJMN', disabled: true },
+  ];
+
+  const handleTabChange = (pillarId: PillarId) => {
+    setActivePillar(pillarId);
+    onPillarChange?.(pillarId);
+  };
+
+  const currentPillarData = PILLARS_DATA[activePillar];
+
+  return (
+    <div className="w-full space-y-6 animate-in fade-in duration-150">
+      {/* 1. TOP HEADER: Single Card containing Context, Download PDF, 4 Pillar Tabs, and Sub-filters Underneath */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs space-y-4">
+        {/* Top Row: Title on Left, Unduh Ringkasan PDF on Right */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight leading-tight">
+                Ikhtisar 4 Pilar Prioritas PMK
+              </h2>
+              <p className="text-sm text-slate-500 font-medium">
+                Pemantauan kinerja target dan realisasi
+              </p>
+            </div>
+          </div>
+
+          {/* Unduh Ringkasan PDF stays at the top right of this card */}
+          <div className="self-end sm:self-auto shrink-0">
+            <ExecutivePdfButton currentPillar={activePillar} />
+          </div>
+        </div>
+
+        {/* Bottom Row: Menu pilihan pilar di bawah judul ikhtisar sebagai tombol rapi */}
+        <div className="border-t border-slate-100 pt-3.5">
+          <nav
+            role="tablist"
+            aria-label="Pilih Tab Pilar"
+            className="flex items-center gap-2.5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden max-w-full"
+          >
+            {PILLAR_TABS.map((tab) => {
+              const isActive = activePillar === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleTabChange(tab.id)}
+                  style={
+                    isActive
+                      ? { backgroundColor: tab.brandColor, color: '#ffffff', borderColor: tab.brandColor }
+                      : undefined
+                  }
+                  className={`h-[40px] sm:h-[42px] inline-flex items-center gap-2 px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? `${tab.activeBg} font-extrabold shadow-sm`
+                      : 'bg-white text-slate-700 hover:text-slate-900 hover:bg-slate-50 border border-slate-200/90 shadow-2xs'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 transition-colors ${
+                      isActive ? 'text-white' : tab.inactiveIconColor
+                    }`}
+                    style={!isActive ? { color: tab.brandColor } : { color: '#ffffff' }}
+                  />
+                  <span
+                    className={isActive ? 'text-white' : 'text-slate-800'}
+                    style={isActive ? { color: '#ffffff' } : undefined}
+                  >
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+
+      {/* 2. SUB-FILTER KATEGORI: Tombol mandiri rapi */}
+      <div className="flex items-center gap-2 pt-0.5">
+        {CATEGORY_OPTIONS.map((cat) => {
+          const isCatActive = selectedCategory === cat.id;
+          const isDisabled = cat.disabled;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              disabled={isDisabled}
+              onClick={() => {
+                if (!isDisabled) setSelectedCategory(cat.id);
+              }}
+              title={isDisabled ? `${cat.label} (Belum Tersedia / Segera Hadir)` : cat.label}
+              className={`h-[38px] inline-flex items-center gap-1.5 px-4.5 sm:px-5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-150 whitespace-nowrap shrink-0 ${
+                isDisabled
+                  ? 'bg-slate-100/70 text-slate-400 border border-slate-200/60 cursor-not-allowed opacity-60 select-none'
+                  : isCatActive
+                  ? 'bg-white text-slate-900 shadow-2xs font-extrabold border border-slate-300 cursor-pointer ring-1 ring-slate-300/40'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200/80 cursor-pointer'
+              }`}
+            >
+              <span>{cat.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3. TAB CONTENT: Render each pillar page with category */}
+      <div className="w-full">
+        {activePillar === 'pendidikan' && (
+          <PendidikanDetailView
+            onBackToHome={onBackToLanding}
+            pillar={currentPillarData}
+            category={selectedCategory}
+          />
+        )}
+        {activePillar === 'kesehatan' && (
+          <KesehatanDetailView
+            onBackToHome={onBackToLanding}
+            pillar={currentPillarData}
+            category={selectedCategory}
+          />
+        )}
+        {activePillar === 'bencana' && (
+          <BencanaDetailView
+            onBackToHome={onBackToLanding}
+            pillar={currentPillarData}
+            category={selectedCategory}
+          />
+        )}
+        {activePillar === 'kemiskinan' && (
+          <KemiskinanDetailView
+            onBackToHome={onBackToLanding}
+            pillar={currentPillarData}
+            category={selectedCategory}
+          />
+        )}
+      </div>
+    </div>
+  );
+};

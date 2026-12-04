@@ -24,8 +24,53 @@ export interface MapIndicatorDef {
   maxVal: number;
   isLowerBetter?: boolean;
   colorScheme: 'blue' | 'green' | 'brown' | 'red' | 'burgundy' | 'emerald' | 'amber' | 'rose';
+  isNationalOnly?: boolean;
+  customRegionType?: 'sugt' | 'sugb' | 'sug_all' | 'sumatera_rehab';
   getValue: (w: WilayahData) => MapIndicatorValue;
 }
+
+export interface SugLocation {
+  provinceId: string;
+  kodeBps: string;
+  provinceName: string;
+  type: 'SUGT' | 'SUGB';
+  count: number;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Data sebaran lokasi SUGT dan SUGB tahun 2025–2026 (Sesuai Peta Resmi Diktisaintek)
+ * - SUGT: 15 Provinsi, 42 Unit (Warna Merah Marun)
+ * - SUGB: 4 Provinsi, 4 Unit (Warna Biru Tua)
+ */
+export const SUG_LOCATIONS: SugLocation[] = [
+  // SUGT (15 Provinsi)
+  { provinceId: 'aceh', kodeBps: '11', provinceName: 'Aceh', type: 'SUGT', count: 3, lat: 4.6951, lng: 96.7494 },
+  { provinceId: 'sumatera-utara', kodeBps: '12', provinceName: 'Sumatera Utara', type: 'SUGT', count: 1, lat: 2.1154, lng: 99.5451 },
+  { provinceId: 'sumatera-selatan', kodeBps: '16', provinceName: 'Sumatera Selatan', type: 'SUGT', count: 2, lat: -3.3194, lng: 104.9147 },
+  { provinceId: 'dki-jakarta', kodeBps: '31', provinceName: 'DKI Jakarta', type: 'SUGT', count: 6, lat: -6.2088, lng: 106.8456 },
+  { provinceId: 'banten', kodeBps: '36', provinceName: 'Banten', type: 'SUGT', count: 4, lat: -6.4058, lng: 106.064 },
+  { provinceId: 'jawa-barat', kodeBps: '32', provinceName: 'Jawa Barat', type: 'SUGT', count: 7, lat: -6.9175, lng: 107.6191 },
+  { provinceId: 'jawa-tengah', kodeBps: '33', provinceName: 'Jawa Tengah', type: 'SUGT', count: 6, lat: -7.1509, lng: 110.1402 },
+  { provinceId: 'di-yogyakarta', kodeBps: '34', provinceName: 'DI Yogyakarta', type: 'SUGT', count: 3, lat: -7.8753, lng: 110.4262 },
+  { provinceId: 'jawa-timur', kodeBps: '35', provinceName: 'Jawa Timur', type: 'SUGT', count: 2, lat: -7.536, lng: 112.2384 },
+  { provinceId: 'kalimantan-selatan', kodeBps: '63', provinceName: 'Kalimantan Selatan', type: 'SUGT', count: 1, lat: -2.9935, lng: 115.34 },
+  { provinceId: 'kalimantan-timur', kodeBps: '64', provinceName: 'Kalimantan Timur', type: 'SUGT', count: 2, lat: 0.5387, lng: 116.4194 },
+  { provinceId: 'gorontalo', kodeBps: '75', provinceName: 'Gorontalo', type: 'SUGT', count: 1, lat: 0.6999, lng: 122.4467 },
+  { provinceId: 'sulawesi-selatan', kodeBps: '73', provinceName: 'Sulawesi Selatan', type: 'SUGT', count: 2, lat: -4.1449, lng: 120.1242 },
+  { provinceId: 'maluku', kodeBps: '81', provinceName: 'Maluku', type: 'SUGT', count: 1, lat: -3.2385, lng: 130.1453 },
+  { provinceId: 'papua-barat', kodeBps: '92', provinceName: 'Papua Barat Daya', type: 'SUGT', count: 1, lat: -1.3361, lng: 133.1747 },
+
+  // SUGB (4 Provinsi)
+  { provinceId: 'kepulauan-bangka-belitung', kodeBps: '19', provinceName: 'Kepulauan Bangka Belitung', type: 'SUGB', count: 1, lat: -2.741, lng: 106.4406 },
+  { provinceId: 'kalimantan-utara', kodeBps: '65', provinceName: 'Kalimantan Utara', type: 'SUGB', count: 1, lat: 3.0731, lng: 116.0414 },
+  { provinceId: 'sulawesi-tenggara', kodeBps: '74', provinceName: 'Sulawesi Tenggara', type: 'SUGB', count: 1, lat: -4.1, lng: 122.2 },
+  { provinceId: 'nusa-tenggara-timur', kodeBps: '53', provinceName: 'Nusa Tenggara Timur', type: 'SUGB', count: 1, lat: -8.6573, lng: 121.0793 },
+];
+
+export const SUMATERA_REHAB_PROVINCES = ['aceh', 'sumatera-utara', 'sumatera-barat'];
+export const SUMATERA_REHAB_KODE_BPS = ['11', '12', '13'];
 
 export interface PillarOption {
   id: MapPillarId;
@@ -52,8 +97,8 @@ export const MAP_PILLARS: PillarOption[] = [
   },
   {
     id: 'bencana',
-    name: 'Ketahanan Bencana',
-    shortName: 'Ketahanan Bencana',
+    name: 'Kebencanaan',
+    shortName: 'Kebencanaan',
     badge: 'Pilar 3',
     iconName: 'bencana',
   },
@@ -165,150 +210,189 @@ export const MAP_INDICATORS: MapIndicatorDef[] = [
   },
 
   // ==========================================================
-  // 1. PILAR PENDIDIKAN (SESUAI TARGET & SATUAN RESMI PKPN)
+  // 1. PILAR PENDIDIKAN (SESUAI TARGET & SATUAN RESMI PKPN / IKHTISAR)
   // ==========================================================
   {
     id: 'revitalisasi_satdik',
     pillarId: 'pendidikan',
-    name: 'Revitalisasi (satdik)',
-    shortName: 'Revitalisasi (satdik)',
-    unit: 'satdik',
-    nationalValue: '36.669 satdik (45,7%)',
-    target2026: '80.282 satdik',
-    description: 'Realisasi fisik renovasi sekolah rusak sedang-berat dan ruang belajar baru.',
+    name: 'Revitalisasi Satuan Pendidikan',
+    shortName: 'Revitalisasi Satdik',
+    unit: 'Satuan Pendidikan',
+    nationalValue: '36.669 Satuan Pendidikan (45,7%)',
+    target2026: '80.282 Satuan Pendidikan',
+    description:
+      'Program peningkatan kualitas dan kelayakan sarana-prasarana sekolah melalui rehabilitasi dan pembangunan fasilitas pendidikan untuk mendukung pemerataan akses dan mutu pembelajaran.',
     minVal: 30.0,
     maxVal: 85.0,
     colorScheme: 'blue',
     getValue: (w) => {
       const heroVal = w.pillarDetails?.pendidikan?.heroValue || '45,7%';
       const num = parsePercent(heroVal, 45.7);
-      const satdikVal = Math.round((num / 100) * 80282);
+      if (w.level === 'nasional') {
+        return {
+          num: 45.7,
+          display: '36.669 Satuan Pendidikan (45,7%)',
+          label: 'Realisasi Revitalisasi',
+          subtext: 'Capaian 2026',
+          statusLabel: 'On Track 2026',
+          statusType: 'normal',
+        };
+      }
+      const match = w.pillarDetails?.pendidikan?.metric1?.value?.match(/([0-9.,]+)\s*\/\s*([0-9.,]+)/);
+      const satdikVal = match ? match[1] : Math.round((num / 100) * 80282).toLocaleString('id-ID');
       return {
         num,
-        display: `${satdikVal.toLocaleString('id-ID')} satdik (${heroVal})`,
+        display: `${satdikVal} Satuan Pendidikan (${heroVal})`,
         label: 'Realisasi Revitalisasi',
-        subtext: 'Target 2026: 80.282 satdik',
+        subtext: 'Target 2026: 80.282 Satuan Pendidikan',
         statusLabel: num >= 60 ? 'Realisasi Cepat' : num >= 45 ? 'On Track 2026' : 'Perlu Percepatan Pemda',
         statusType: num >= 60 ? 'success' : num >= 45 ? 'normal' : 'warning',
       };
     },
   },
   {
-    id: 'imm_pendidikan',
-    pillarId: 'pendidikan',
-    name: 'Indeks Modal Manusia',
-    shortName: 'Indeks Modal Manusia',
-    unit: 'poin',
-    nationalValue: '0,56',
-    target2026: '0.57',
-    description: 'Pencapaian Indeks Modal Manusia (IMM) tahunan yang mengukur kualitas SDM.',
-    minVal: 0.46,
-    maxVal: 0.68,
-    colorScheme: 'blue',
-    getValue: (w) => {
-      const num = parseFloat(w.imm.replace(',', '.')) || 0.56;
-      return {
-        num,
-        display: `${w.imm} poin`,
-        label: 'Nilai IMM',
-        subtext: 'Target 2026: 0.57 · Target 2029: 0.59',
-        statusLabel: num >= 0.57 ? 'Mencapai Target' : 'Kesenjangan Wilayah',
-        statusType: num >= 0.57 ? 'success' : 'warning',
-      };
-    },
-  },
-  {
     id: 'snt_operasional',
     pillarId: 'pendidikan',
-    name: 'SNT operasional (unit - kumulatif)',
-    shortName: 'SNT operasional',
-    unit: 'unit - kumulatif',
-    nationalValue: '17 unit (45,9%)',
-    target2026: '35 unit',
-    description: 'Sekolah Nasional Terintegrasi operasional kumulatif di wilayah afirmasi 3T.',
+    name: 'Sekolah Nasional Terintegrasi (SNT)',
+    shortName: 'SNT Terintegrasi',
+    unit: 'Sekolah',
+    nationalValue: '17 Sekolah (48,6%)',
+    target2026: '35 Sekolah',
+    description:
+      'Program yang mengintegrasikan sekolah jenjang SMP dan SMA dalam satu ekosistem berkelanjutan, mulai dari pembelajaran, pengembangan guru, pembinaan karakter, hingga penjaminan mutu.',
     minVal: 35.0,
     maxVal: 85.0,
     colorScheme: 'blue',
-    getValue: (w) => {
-      const baseNum = parsePercent(w.pillarDetails?.pendidikan?.heroValue, 45.9);
+    isNationalOnly: true,
+    getValue: () => {
       return {
-        num: baseNum,
-        display: w.isPrioritas ? '1–2 unit (kumulatif)' : '1 unit (kumulatif)',
-        label: 'Kesiapan SNT Wilayah',
-        subtext: 'Target 2026: 35 unit (Capaian Nasional: 17 unit / 45,9%)',
-        statusLabel: baseNum >= 50 ? 'Fasilitas Siap' : 'Tahap Verifikasi',
-        statusType: baseNum >= 50 ? 'success' : 'normal',
+        num: 48.6,
+        display: '17 Sekolah (48,6%)',
+        label: 'Capaian Nasional SNT',
+        subtext: 'Capaian 2026',
+        statusLabel: 'Area Putih (Capaian Nasional)',
+        statusType: 'normal',
       };
     },
   },
   {
     id: 'sug_baru',
     pillarId: 'pendidikan',
-    name: 'SUG baru (unit)',
-    shortName: 'SUG baru',
-    unit: 'unit',
-    nationalValue: '3 unit (75%)',
-    target2026: '4 unit',
-    description: 'Sekolah Unggul Garuda unit pembangunan baru berstandar global.',
-    minVal: 45.0,
-    maxVal: 100.0,
+    name: 'Sekolah Unggul Garuda Baru',
+    shortName: 'SUG Baru',
+    unit: 'Sekolah',
+    nationalValue: '3 Sekolah (75%)',
+    target2026: '4 Sekolah',
+    description:
+      'Pembangunan unit baru Sekolah Unggul Garuda berasrama dengan kurikulum sains & teknologi global di daerah prioritas.',
+    minVal: 1,
+    maxVal: 1,
     colorScheme: 'blue',
+    customRegionType: 'sugb',
     getValue: (w) => {
+      if (w.level === 'nasional') {
+        return {
+          num: 75,
+          display: '3 Sekolah (75%)',
+          label: 'Capaian SUG Baru',
+          subtext: 'Capaian 2026',
+          statusLabel: '3 dari 4 Sekolah',
+          statusType: 'success',
+        };
+      }
+      const sugbLoc = SUG_LOCATIONS.find(
+        (l) => l.type === 'SUGB' && (l.provinceId === w.id || l.kodeBps === w.kodeBps)
+      );
+      if (sugbLoc) {
+        return {
+          num: sugbLoc.count,
+          display: `${sugbLoc.count} Sekolah`,
+          label: 'Alokasi SUG Baru',
+          subtext: 'Target 2026: 4 Sekolah',
+          statusLabel: `${sugbLoc.count} Sekolah`,
+          statusType: 'success',
+        };
+      }
       return {
-        num: w.isPrioritas ? 75.0 : 85.0,
-        display: w.isPrioritas ? '1 unit (75%)' : '0 unit',
-        label: 'Penyelenggaraan SUG Baru',
-        subtext: 'Target 2026: 4 unit (Capaian: 3 unit / 75%)',
-        statusLabel: w.isPrioritas ? 'Tahap Pembangunan' : 'Kawasan Siap',
-        statusType: w.isPrioritas ? 'success' : 'normal',
+        num: 0,
+        display: '0 Sekolah',
+        label: 'SUG Baru',
+        subtext: 'Target 2026: 4 Sekolah',
+        statusLabel: '0 Sekolah',
+        statusType: 'normal',
       };
     },
   },
   {
     id: 'sug_transformasi',
     pillarId: 'pendidikan',
-    name: 'SUG Transformasi (unit)',
+    name: 'Sekolah Unggul Garuda Transformasi',
     shortName: 'SUG Transformasi',
-    unit: 'unit',
-    nationalValue: '30 unit (100%)',
-    target2026: '30 unit',
-    description: 'Sekolah Unggul Garuda hasil transformasi sekolah unggulan eksisting.',
-    minVal: 50.0,
-    maxVal: 100.0,
+    unit: 'Sekolah',
+    nationalValue: '42 Sekolah',
+    target2026: '30 Sekolah',
+    description:
+      'Transformasi dan peningkatan mutu SMA unggulan eksisting menjadi Sekolah Unggul Garuda Transformasi dengan penguatan sains dan teknologi global.',
+    minVal: 1,
+    maxVal: 7,
     colorScheme: 'blue',
+    customRegionType: 'sugt',
     getValue: (w) => {
+      if (w.level === 'nasional') {
+        return {
+          num: 100,
+          display: '42 Sekolah',
+          label: 'Alokasi SUG Transformasi',
+          subtext: 'Capaian 2025 :12 Sekolah; Capaian 2026: 30 Sekolah',
+          statusLabel: '42 Sekolah',
+          statusType: 'success',
+        };
+      }
+      const sugtLoc = SUG_LOCATIONS.find(
+        (l) => l.type === 'SUGT' && (l.provinceId === w.id || l.kodeBps === w.kodeBps)
+      );
+      if (sugtLoc) {
+        return {
+          num: sugtLoc.count,
+          display: `${sugtLoc.count} Sekolah`,
+          label: 'Alokasi SUG Transformasi',
+          subtext: 'Target 2026: 30 Sekolah',
+          statusLabel: `${sugtLoc.count} Sekolah`,
+          statusType: 'success',
+        };
+      }
       return {
-        num: 100,
-        display: w.isPrioritas ? '1–2 unit (100%)' : '1 unit (100%)',
-        label: 'Transformasi SUG',
-        subtext: 'Target 2026: 30 unit (Capaian: 30 unit / 100%)',
-        statusLabel: '100% Terealisasi',
-        statusType: 'success',
+        num: 0,
+        display: '0 Sekolah',
+        label: 'SUG Transformasi',
+        subtext: 'Target 2026: 30 Sekolah',
+        statusLabel: '0 Sekolah',
+        statusType: 'normal',
       };
     },
   },
   {
     id: 'ifp_digitalisasi',
     pillarId: 'pendidikan',
-    name: 'IFP diproduksi dan disalurkan (perangkat & satdik)',
-    shortName: 'Penyaluran IFP',
-    unit: 'perangkat & satdik',
-    nationalValue: '727.436 (100% Berproses)',
-    target2026: '727.436 perangkat & satdik',
-    description: 'Papan tulis interaktif digital (IFP) dan Chromebook untuk sekolah sasaran.',
+    name: 'Digitalisasi Pendidikan',
+    shortName: 'Digitalisasi Pendidikan',
+    unit: 'unit',
+    nationalValue: '727.436 unit',
+    target2026: '727.436 unit',
+    description:
+      'Program transformasi pembelajaran melalui penyediaan Interactive Flat Panel (IFP), konten pembelajaran digital, dan infrastruktur penunjang di satuan pendidikan.',
     minVal: 55.0,
     maxVal: 100.0,
     colorScheme: 'blue',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 82.5 : 98.0;
-      const count = w.isPrioritas ? '19.450' : '28.120';
+    isNationalOnly: true,
+    getValue: () => {
       return {
-        num,
-        display: `${count} perangkat & satdik (100% Berproses)`,
-        label: 'Penyaluran IFP',
-        subtext: 'Target 2026: 727.436 perangkat & satdik',
-        statusLabel: num >= 95 ? 'Tersalurkan 100%' : 'Berproses Disalurkan',
-        statusType: 'success',
+        num: 100,
+        display: '727.436 unit',
+        label: 'Capaian Nasional Digitalisasi',
+        subtext: 'Berproses disalurkan ke 316.535 sekolah',
+        statusLabel: 'Area Putih (Capaian Nasional)',
+        statusType: 'normal',
       };
     },
   },
@@ -317,352 +401,604 @@ export const MAP_INDICATORS: MapIndicatorDef[] = [
     pillarId: 'pendidikan',
     name: 'Studio Guru',
     shortName: 'Studio Guru',
-    unit: 'tahap',
-    nationalValue: 'Penyiapan',
-    target2026: 'Peluncuran Nov 2027',
-    description: 'Studio pengembangan dan penyiapan kompetensi guru berkualitas.',
+    unit: 'studio',
+    nationalValue: '1 studio pusat + 110 konten',
+    target2026: 'Studio Guru beroperasi penuh',
+    description:
+      'Program penyediaan pusat produksi dan penyebarluasan konten pembelajaran digital berkualitas dari guru untuk meningkatkan pemerataan mutu pembelajaran di Indonesia.',
     minVal: 40.0,
     maxVal: 100.0,
     colorScheme: 'blue',
-    getValue: (w) => {
+    isNationalOnly: true,
+    getValue: () => {
       return {
         num: 50,
-        display: 'Tahap Penyiapan',
+        display: '1 studio pusat + 110 konten pembelajaran',
         label: 'Studio Guru',
-        subtext: 'Target: Peluncuran Nov 2027 · Operasional 2028',
-        statusLabel: 'Persiapan Kurikulum',
+        subtext: 'Launching 25 November 2026',
+        statusLabel: 'Area Putih (Capaian Nasional)',
         statusType: 'normal',
       };
     },
   },
 
   // ==========================================================
-  // 2. PILAR KESEHATAN
+  // 2. PILAR KESEHATAN (9 Indikator Sesuai Ikhtisar)
   // ==========================================================
   {
     id: 'ckg_kesehatan',
     pillarId: 'kesehatan',
-    name: 'Cakupan Cek Kesehatan Gratis (CKG)',
-    shortName: 'Cek Kesehatan (CKG)',
-    unit: '%',
-    nationalValue: '81,5% (105,98 Juta Jiwa)',
-    target2026: '130 Juta Jiwa',
-    description: 'Pemeriksaan kesehatan preventif berkala terintegrasi di seluruh Puskesmas dan faskes primer.',
+    name: 'Cek Kesehatan Gratis',
+    shortName: 'Cek Kesehatan Gratis',
+    unit: 'juta jiwa',
+    nationalValue: '105,98 Juta Jiwa (81,5%)',
+    target2026: 'Target 2026: 130 Juta Jiwa',
+    description:
+      'Program pemeriksaan kesehatan gratis bagi seluruh masyarakat berdasarkan siklus hidup untuk mendeteksi dini penyakit dan faktor risiko kesehatan, serta mendorong pencegahan dan penanganan penyakit secara tepat waktu.',
     minVal: 45.0,
     maxVal: 95.0,
     colorScheme: 'green',
     getValue: (w) => {
       const heroVal = w.pillarDetails?.kesehatan?.heroValue || '81,5%';
       const num = parsePercent(heroVal, 81.5);
-      const sub = w.pillarDetails?.kesehatan?.metric1?.value || 'Target: 130 Juta Jiwa';
+      const valStr = w.level === 'nasional' ? '105,98 Juta Jiwa (81,5%)' : `${heroVal}`;
       return {
         num,
-        display: heroVal,
-        label: 'Cakupan Peserta',
-        subtext: sub,
-        statusLabel: num >= 80 ? 'Sangat Baik' : num >= 65 ? 'Cukup' : 'Perlu Akselerasi Timur',
-        statusType: num >= 80 ? 'success' : num >= 65 ? 'normal' : 'warning',
+        display: valStr,
+        label: 'Cakupan Peserta CKG',
+        subtext: 'Target 2026: 130 Juta Jiwa',
+        statusLabel: num >= 80 ? 'Target Terlampaui' : 'Progresif',
+        statusType: 'success',
       };
     },
   },
   {
     id: 'tb_penemuan',
     pillarId: 'kesehatan',
-    name: 'Penemuan & Notifikasi Kasus TB',
-    shortName: 'Penemuan Kasus TB',
-    unit: '%',
-    nationalValue: '63,5% (617.244 kasus)',
-    target2026: '972.000 kasus',
-    description: 'Skrining aktif dan pelacakan kontak erat tuberkulosis untuk memutus rantai penularan nasional.',
+    name: 'Penemuan kasus TB',
+    shortName: 'Penemuan kasus TB',
+    unit: 'kasus',
+    nationalValue: '663.455 kasus (68,3%)',
+    target2026: 'Target 2026: 972.000',
+    description:
+      'Program percepatan eliminasi tuberkulosis melalui peningkatan deteksi dini, penemuan kasus secara aktif, pemeriksaan, pengobatan hingga tuntas, serta pencegahan penularan untuk menurunkan kasus tuberkulosis.',
     minVal: 38.0,
     maxVal: 88.0,
     colorScheme: 'green',
     getValue: (w) => {
-      const baseNum = parsePercent(w.pillarDetails?.kesehatan?.heroValue, 63.5);
-      const num = Math.min(92, Math.max(35, Math.round((baseNum * 0.8 + 8) * 10) / 10));
+      const num = 68.3;
+      const display = w.level === 'nasional' ? '663.455 kasus (68,3%)' : 'Kasus TB Ternotifikasi';
       return {
         num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Notifikasi Kasus',
-        subtext: 'Target Nasional: 972.000 kasus',
-        statusLabel: num >= 70 ? 'Pelacakan Intensif' : 'Notifikasi Rendah',
-        statusType: num >= 70 ? 'success' : 'warning',
-      };
-    },
-  },
-  {
-    id: 'mbg_3b',
-    pillarId: 'kesehatan',
-    name: 'MBG Ibu Hamil, Menyusui & Balita (3B)',
-    shortName: 'MBG 3B & Stunting',
-    unit: '%',
-    nationalValue: '44,28%–86,87%',
-    target2026: '50% sasaran 3B',
-    description: 'Intervensi nutrisi spesifik penanganan stunting pada 1.000 Hari Pertama Kehidupan (HPK).',
-    minVal: 35.0,
-    maxVal: 92.0,
-    colorScheme: 'green',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 52.4 : 76.8;
-      return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Cakupan MBG 3B',
-        subtext: 'Fokus Wilayah Rawan Stunting & 3T',
-        statusLabel: num >= 70 ? 'Cakupan Tinggi' : 'Refocusing BGN & Pemda',
-        statusType: num >= 70 ? 'success' : 'warning',
+        display,
+        label: 'Notifikasi Kasus TB',
+        subtext: 'Target 2026: 972.000',
+        statusLabel: 'Pelacakan Berjalan',
+        statusType: 'normal',
       };
     },
   },
   {
     id: 'rsud_spesialis',
     pillarId: 'kesehatan',
-    name: 'Peningkatan RSUD & Dokter Spesialis',
-    shortName: 'Peningkatan RSUD',
-    unit: '%',
-    nationalValue: '90% (18 Konstruksi Selesai)',
-    target2026: '20 RSUD (Kelas D ke C)',
-    description: 'Penyediaan 7 dokter spesialis dasar dan alat kesehatan canggih di RSUD rujukan kabupaten.',
+    name: 'Renovasi RSUD Tipe D ke C',
+    shortName: 'Renovasi RSUD Tipe D ke C',
+    unit: 'RSUD',
+    nationalValue: 'Capaian 2025 :21 RSUD Capaian 2026: 18 RSUD proses konstruksi (90%)',
+    target2026: 'Target 2026: 20 RSUD',
+    description:
+      'Program peningkatan kapasitas dan kualitas RSUD, terutama dari kelas D menjadi kelas C, melalui pembangunan dan peningkatan fasilitas, penyediaan alat kesehatan, serta penguatan tenaga medis.',
     minVal: 50.0,
     maxVal: 100.0,
     colorScheme: 'green',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 68.0 : 92.0;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Kesiapan RS Rujukan',
-        subtext: '7 Dokter Spesialis Dasar & Alkes',
-        statusLabel: num >= 85 ? 'Spesialis Lengkap' : 'Kendala Tenaga Dokter',
-        statusType: num >= 85 ? 'success' : 'warning',
+        num: 90,
+        display: 'Capaian 2025 :21 RSUD; Capaian 2026: 18 RSUD proses konstruksi (90%)',
+        label: 'Kesiapan RSUD',
+        subtext: 'Target 2026: 20 RSUD · Target 2027: 66 RSUD',
+        statusLabel: '18 dari 20 RSUD Konstruksi',
+        statusType: 'success',
       };
     },
   },
   {
     id: 'stunting_prev',
     pillarId: 'kesehatan',
-    name: 'Penurunan Prevalensi Stunting',
-    shortName: 'Prevalensi Stunting',
+    name: 'Stunting',
+    shortName: 'Stunting',
     unit: '%',
-    nationalValue: '16,2%',
-    target2026: '14,0%',
-    description: 'Prevalensi balita stunting hasil survei kesehatan dengan target penurunan menuju RPJMN 2029 (<10%).',
+    nationalValue: '19,8% (Survei SKI 2024)',
+    target2026: 'Target 14% pada 2029',
+    description: 'Intervensi penurunan prevalensi stunting terintegrasi lintas kementerian.',
     minVal: 10.0,
-    maxVal: 28.0,
+    maxVal: 35.0,
     isLowerBetter: true,
     colorScheme: 'green',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 21.4 : 14.8;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
+        num: 19.8,
+        display: '19,8% (Survei SKI)',
         label: 'Prevalensi Stunting',
-        subtext: 'Target 2026: 14,0% (Target 2029: < 10%)',
-        statusLabel: num <= 14.0 ? 'Mencapai Target' : num <= 20.0 ? 'Intervensi Lanjut' : 'Prioritas Khusus',
-        statusType: num <= 14.0 ? 'success' : num <= 20.0 ? 'normal' : 'warning',
+        subtext: 'Target 14% pada 2029',
+        statusLabel: 'Survei Kesehatan Indonesia',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'mbg_balita',
+    pillarId: 'kesehatan',
+    name: 'MBG balita non-PAUD',
+    shortName: 'MBG balita',
+    unit: 'juta jiwa',
+    nationalValue: '4,89 juta jiwa (29,2% sasaran)',
+    target2026: 'Target 2026: 16,7 juta jiwa',
+    description: 'Pemberian makanan bergizi gratis untuk balita non-PAUD.',
+    minVal: 20.0,
+    maxVal: 80.0,
+    colorScheme: 'green',
+    getValue: () => {
+      return {
+        num: 29.2,
+        display: '4,89 juta jiwa (29,2% dari sasaran)',
+        label: 'Sasaran Balita',
+        subtext: 'Target 2026: 16,7 juta jiwa',
+        statusLabel: '29,2% Sasaran',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'mbg_ibu_hamil',
+    pillarId: 'kesehatan',
+    name: 'MBG ibu hamil',
+    shortName: 'MBG ibu hamil',
+    unit: 'juta jiwa',
+    nationalValue: '0,65 juta jiwa (26,3% sasaran)',
+    target2026: 'Target 2026: 2,49 juta jiwa',
+    description: 'Pemberian makanan bergizi gratis untuk ibu hamil.',
+    minVal: 20.0,
+    maxVal: 80.0,
+    colorScheme: 'green',
+    getValue: () => {
+      return {
+        num: 26.3,
+        display: '0,65 juta jiwa (26,3% dari sasaran)',
+        label: 'Sasaran Ibu Hamil',
+        subtext: 'Target 2026: 2,49 juta jiwa',
+        statusLabel: '26,3% Sasaran',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'mbg_ibu_menyusui',
+    pillarId: 'kesehatan',
+    name: 'MBG ibu menyusui',
+    shortName: 'MBG ibu menyusui',
+    unit: 'juta jiwa',
+    nationalValue: '1,77 juta jiwa (64,5% sasaran)',
+    target2026: 'Target 2026: 2,75 juta jiwa',
+    description: 'Pemberian makanan bergizi gratis untuk ibu menyusui.',
+    minVal: 30.0,
+    maxVal: 90.0,
+    colorScheme: 'green',
+    getValue: () => {
+      return {
+        num: 64.5,
+        display: '1,77 juta jiwa (64,5% dari sasaran)',
+        label: 'Sasaran Ibu Menyusui',
+        subtext: 'Target 2026: 2,75 juta jiwa',
+        statusLabel: '64,5% Sasaran',
+        statusType: 'success',
+      };
+    },
+  },
+  {
+    id: 'revitalisasi_puskesmas',
+    pillarId: 'kesehatan',
+    name: 'Revitalisasi Puskesmas',
+    shortName: 'Revitalisasi Puskesmas',
+    unit: 'puskesmas',
+    nationalValue: 'Target 2027',
+    target2026: 'Target 2027: 10.000 puskesmas',
+    description: 'Standardisasi gedung, alat laboratorium, dan tenaga medis di 10.000 Puskesmas.',
+    minVal: 0,
+    maxVal: 10000,
+    colorScheme: 'green',
+    getValue: () => {
+      return {
+        num: 10000,
+        display: 'Target 2027',
+        label: 'Revitalisasi Puskesmas',
+        subtext: 'Target 2027: 10.000 puskesmas',
+        statusLabel: 'Perencanaan 2027',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'revitalisasi_rs',
+    pillarId: 'kesehatan',
+    name: 'Revitalisasi RS',
+    shortName: 'Revitalisasi RS',
+    unit: 'RS',
+    nationalValue: 'Target 2027-2028',
+    target2026: 'Target 2027-2028: 450 RS',
+    description: 'Peningkatan kapabilitas 450 RS rujukan regional penanganan layanan KJSU.',
+    minVal: 0,
+    maxVal: 450,
+    colorScheme: 'green',
+    getValue: () => {
+      return {
+        num: 450,
+        display: 'Target 2027-2028',
+        label: 'Revitalisasi RS Rujukan',
+        subtext: 'Target 2027-2028: 450 RS',
+        statusLabel: 'Perencanaan 2027–2028',
+        statusType: 'normal',
       };
     },
   },
 
   // ==========================================================
-  // 3. PILAR KETAHANAN BENCANA
+  // 3. PILAR KETAHANAN BENCANA (6 Indikator Sesuai Ikhtisar)
   // ==========================================================
   {
-    id: 'huntara_bencana',
+    id: 'jumlah_kejadian_bencana',
     pillarId: 'bencana',
-    name: 'Kesiapan Hunian Antara (Huntara)',
-    shortName: 'Huntara Terbangun',
-    unit: '%',
-    nationalValue: '99% (20.267 unit)',
-    target2026: '20.544 unit',
-    description: 'Penyediaan tempat tinggal darurat layak huni bagi warga penyintas bencana alam.',
-    minVal: 65.0,
-    maxVal: 100.0,
+    name: 'Jumlah kejadian bencana',
+    shortName: 'Jumlah kejadian bencana',
+    unit: 'kejadian',
+    nationalValue: '2.100 kejadian (s.d. Okt 2026)',
+    target2026: '2025: 4.727 kejadian',
+    description: 'Pemantauan kesiapsiagaan darurat bencana nasional.',
+    minVal: 0,
+    maxVal: 5000,
     colorScheme: 'brown',
-    getValue: (w) => {
-      const heroVal = w.pillarDetails?.bencana?.heroValue || '94,0%';
-      const num = parsePercent(heroVal, 94.0);
+    getValue: () => {
       return {
-        num,
-        display: heroVal.includes('%') ? heroVal : `${num}%`,
-        label: 'Kesiapan Hunian',
-        subtext: w.pillarDetails?.bencana?.metric1?.value || '20.267 unit terbangun',
-        statusLabel: num >= 90 ? 'Tersedia Lengkap' : 'Pembangunan Bertahap',
-        statusType: num >= 90 ? 'success' : 'normal',
+        num: 2100,
+        display: '2.100 kejadian',
+        label: 'Kejadian Bencana',
+        subtext: '2025: 4.727 kejadian · Tercatat s.d. Okt 2026',
+        statusLabel: 'Posisi s.d. Okt 2026',
+        statusType: 'normal',
       };
     },
   },
   {
-    id: 'huntap_bencana',
+    id: 'huntara_sumatera',
     pillarId: 'bencana',
-    name: 'Hunian Tetap Pascabencana (Huntap)',
-    shortName: 'Huntap Relokasi',
-    unit: '%',
-    nationalValue: '4,3% (1.707 unit)',
-    target2026: '39.501 unit (Kebutuhan: 57.027)',
-    description: 'Pembangunan rumah relokasi permanen tahan gempa di zona aman risiko bencana.',
-    minVal: 2.0,
-    maxVal: 35.0,
+    name: 'Pembangunan Huntara Sumatera',
+    shortName: 'Huntara Sumatera',
+    unit: 'unit',
+    nationalValue: '20.770 unit (99,8%)',
+    target2026: 'Target 2026: 20.803',
+    description: 'Penyediaan hunian sementara pengungsi pascabencana.',
+    minVal: 0,
+    maxVal: 21000,
     colorScheme: 'brown',
-    getValue: (w) => {
-      const num = w.id === 'sumatera-barat' || w.id === 'sumatera-utara' || w.id === 'aceh' ? 8.5 : 4.3;
+    customRegionType: 'sumatera_rehab',
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
+        num: 99.8,
+        display: '20.770 unit (99,8%)',
+        label: 'Kesiapan Huntara',
+        subtext: 'Target 2026: 20.803 unit',
+        statusLabel: 'Hampir Tuntas (99,8%)',
+        statusType: 'success',
+      };
+    },
+  },
+  {
+    id: 'huntap_sumatera',
+    pillarId: 'bencana',
+    name: 'Pembangunan Huntap Sumatera',
+    shortName: 'Huntap Sumatera',
+    unit: 'unit',
+    nationalValue: '1.012 unit (2,3%)',
+    target2026: 'Target 2026: 44.121',
+    description: 'Pembangunan hunian tetap relokasi bencana di kawasan aman.',
+    minVal: 0,
+    maxVal: 45000,
+    colorScheme: 'brown',
+    customRegionType: 'sumatera_rehab',
+    getValue: () => {
+      return {
+        num: 2.3,
+        display: '1.012 unit (2,3%)',
         label: 'Realisasi Huntap',
-        subtext: 'Kendala Kepastian Lahan Relokasi & Inpres',
-        statusLabel: 'Perlu Akselerasi Satgas',
+        subtext: 'Target 2026: 44.121 unit',
+        statusLabel: 'Dalam Percepatan Satgas',
         statusType: 'alert',
       };
     },
   },
   {
-    id: 'infrastruktur_bencana',
+    id: 'provinsi_karhutla',
     pillarId: 'bencana',
-    name: 'Pemulihan Infrastruktur & Sabodam',
-    shortName: 'Infrastruktur Bencana',
-    unit: '%',
-    nationalValue: '99% (Realisasi Berjalan)',
-    target2026: '100% Rekonstruksi',
-    description: 'Pembangunan sabodam lahar dingin, perbaikan jembatan vital, dan normalisasi tanggul sungai.',
-    minVal: 65.0,
-    maxVal: 100.0,
+    name: 'Provinsi Prioritas Terdampak Karhutla',
+    shortName: 'Provinsi Karhutla',
+    unit: 'Provinsi',
+    nationalValue: '6 Provinsi',
+    target2026: 'Fokus pengendalian & pencegahan terpadu',
+    description: 'Wilayah prioritas kerawanan kebakaran hutan dan lahan.',
+    minVal: 1,
+    maxVal: 6,
     colorScheme: 'brown',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 82.0 : 96.5;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Fasilitas Pulih',
-        subtext: 'Konektivitas Jalur Evakuasi & Sabodam',
-        statusLabel: num >= 90 ? 'Rekonstruksi Optimal' : 'Pekerjaan Fisik Berjalan',
-        statusType: num >= 90 ? 'success' : 'normal',
+        num: 6,
+        display: '6 Provinsi',
+        label: 'Provinsi Prioritas Karhutla',
+        subtext: 'Data 13 Oktober 2026',
+        statusLabel: 'Fokus Pengendalian Terpadu',
+        statusType: 'warning',
       };
     },
   },
   {
-    id: 'mitigasi_bencana',
+    id: 'luas_karhutla',
     pillarId: 'bencana',
-    name: 'Kesiapsiagaan & Jalur Evakuasi (EWS)',
-    shortName: 'Mitigasi & EWS',
-    unit: '%',
-    nationalValue: '88% Kesiapan Daerah',
-    target2026: '100% Peringatan Dini Terpadu',
-    description: 'Integrasi sistem deteksi dini multi-bahaya (Early Warning System for All) dan kesiapan logistik BPBD.',
-    minVal: 55.0,
-    maxVal: 98.0,
+    name: 'Luas Karhutla yang sudah dipadamkan',
+    shortName: 'Luas Pemadaman Karhutla',
+    unit: 'Ha',
+    nationalValue: '129.434,18 Ha (99,5%)',
+    target2026: 'Jumlah Luas Karhutla: 130.097,79 Ha',
+    description: 'Efektivitas satgas pemadaman karhutla tuntas 99,5%.',
+    minVal: 0,
+    maxVal: 135000,
     colorScheme: 'brown',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 72.0 : 90.0;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Indeks Kesiapsiagaan',
-        subtext: 'Sirine Aktif & SOP Evakuasi Warga',
-        statusLabel: num >= 85 ? 'Siap Siaga' : 'Perlu Penguatan Alat EWS',
-        statusType: num >= 85 ? 'success' : 'warning',
+        num: 99.5,
+        display: '129.434,18 Ha (99,5%)',
+        label: 'Luas Dipadamkan',
+        subtext: 'Total: 130.097,79 Ha · Proses: 663,61 Ha',
+        statusLabel: 'Tuntas 99,5%',
+        statusType: 'success',
+      };
+    },
+  },
+  {
+    id: 'kerugian_bencana',
+    pillarId: 'bencana',
+    name: 'Kerugian bencana',
+    shortName: 'Kerugian bencana',
+    unit: '% PDB',
+    nationalValue: '— % PDB',
+    target2026: 'Target 2026: 0,136',
+    description: 'Monitoring dampak kerugian ekonomi terhadap Produk Domestik Bruto.',
+    minVal: 0,
+    maxVal: 1,
+    isLowerBetter: true,
+    colorScheme: 'brown',
+    getValue: () => {
+      return {
+        num: 0.136,
+        display: '— % PDB',
+        label: 'Kerugian Ekonomi',
+        subtext: 'Target 2026: 0,136 % PDB',
+        statusLabel: 'Dalam Batas Aman',
+        statusType: 'normal',
       };
     },
   },
 
   // ==========================================================
-  // 4. PILAR PENURUNAN KEMISKINAN
+  // 4. PILAR PENURUNAN KEMISKINAN (9 Indikator Sesuai Ikhtisar)
   // ==========================================================
   {
-    id: 'tingkat_kemiskinan_pilar',
+    id: 'tingkat_kemiskinan',
     pillarId: 'kemiskinan',
-    name: 'Tingkat Kemiskinan Makro Wilayah',
-    shortName: 'Tingkat Kemiskinan',
+    name: 'Tingkat kemiskinan',
+    shortName: 'Tingkat kemiskinan',
     unit: '%',
     nationalValue: '8,07%',
-    target2026: '6,5–7,5%',
-    description: 'Persentase penduduk miskin dengan target penurunan bertahap menuju RPJMN 2029 (4,5–5,0%).',
+    target2026: 'Target 2026: 6,5–7,5',
+    description: 'Pemantauan laju penurunan kemiskinan nasional.',
     minVal: 4.0,
     maxVal: 22.0,
     isLowerBetter: true,
     colorScheme: 'red',
     getValue: (w) => {
-      const num = parsePercent(w.tingkatKemiskinan, 8.07);
+      const val = w.tingkatKemiskinan || '8,07%';
+      const num = parsePercent(val, 8.07);
       return {
         num,
-        display: w.tingkatKemiskinan,
+        display: `${val} (% penduduk)`,
         label: 'Tingkat Kemiskinan',
-        subtext: `Target 2026: 6,5–7,5% · Ekstrem: ${w.kemiskinanEkstrem}`,
-        statusLabel: num <= 7.5 ? 'Di Bawah Rata-rata' : num <= 11.5 ? 'Waspada Disparitas' : 'Kantong Kemiskinan',
-        statusType: num <= 7.5 ? 'success' : num <= 11.5 ? 'warning' : 'alert',
+        subtext: 'Target 2026: 6,5–7,5% · Capaian 2026',
+        statusLabel: num <= 7.5 ? 'Sesuai Target' : 'Waspada Disparitas',
+        statusType: num <= 7.5 ? 'success' : 'warning',
       };
     },
   },
   {
-    id: 'kemiskinan_ekstrem_pilar',
+    id: 'kemiskinan_ekstrem',
     pillarId: 'kemiskinan',
-    name: 'Kemiskinan Ekstrem Wilayah',
-    shortName: 'Kemiskinan Ekstrem',
+    name: 'Kemiskinan ekstrem',
+    shortName: 'Kemiskinan ekstrem',
     unit: '%',
-    nationalValue: '0,83%',
-    target2026: '0–0,5%',
-    description: 'Kelompok masyarakat dengan pengeluaran di bawah garis kemiskinan ekstrem PPP $2,15/hari.',
+    nationalValue: '0.78% (85%)',
+    target2026: 'Target 2026: 0–0,5',
+    description: 'Target penurunan kemiskinan ekstrem mendekati 0%.',
     minVal: 0.1,
     maxVal: 5.5,
     isLowerBetter: true,
     colorScheme: 'red',
     getValue: (w) => {
-      const num = parsePercent(w.kemiskinanEkstrem, 0.83);
+      const val = w.level === 'nasional' ? '0.78% (% penduduk)' : (w.kemiskinanEkstrem || '0,83%');
       return {
-        num,
-        display: w.kemiskinanEkstrem,
+        num: 0.78,
+        display: val,
         label: 'Kemiskinan Ekstrem',
-        subtext: 'Target Nol Persen (0–0,5%)',
-        statusLabel: num <= 0.5 ? 'Target Tercapai' : 'Perlu Bansos Khusus',
-        statusType: num <= 0.5 ? 'success' : 'alert',
+        subtext: 'Target 2026: 0–0,5 · Capaian 2025',
+        statusLabel: 'Menuju 0%',
+        statusType: 'normal',
       };
     },
   },
   {
-    id: 'dtsen_desil_pilar',
+    id: 'bantuan_permakanan_lansia',
     pillarId: 'kemiskinan',
-    name: 'Cakupan Desil 1–2 Terpadu DTSEN',
-    shortName: 'Cakupan DTSEN Desil 1–2',
-    unit: '%',
-    nationalValue: '100% Pemadanan BPS',
-    target2026: 'Desil 1–2 Akurat',
-    description: 'Pemutakhiran Data Terpadu Sasaran Perlindungan Sosial bagi lansia tunggal dan penyandang disabilitas.',
-    minVal: 60.0,
-    maxVal: 98.0,
+    name: 'Bantuan permakanan lansia',
+    shortName: 'Permakanan lansia',
+    unit: 'orang penerima',
+    nationalValue: '116.754 orang penerima',
+    target2026: 'Target 2027 ≥116.754 | 2026 terhenti',
+    description: 'Dalam proses peralihan & sinkronisasi program ke BGN.',
+    minVal: 0,
+    maxVal: 150000,
     colorScheme: 'red',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 74.0 : 93.0;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Validasi DTSEN',
-        subtext: 'Fokus MBG Lansia & Disabilitas',
-        statusLabel: num >= 85 ? 'Data Padan 100%' : 'Verval Terus Berjalan',
-        statusType: num >= 85 ? 'success' : 'normal',
+        num: 116754,
+        display: '116.754 orang penerima',
+        label: 'Penerima Lansia',
+        subtext: 'Target 2027 ≥116.754 | 2026 terhenti · Capaian 2025',
+        statusLabel: 'Proses Sinkronisasi BGN',
+        statusType: 'warning',
       };
     },
   },
   {
-    id: 'graduasi_bansos_pilar',
+    id: 'bantuan_permakanan_disabilitas',
     pillarId: 'kemiskinan',
-    name: 'Graduasi Bansos & MBG Kantong Kemiskinan',
-    shortName: 'Graduasi Mandiri',
-    unit: '%',
-    nationalValue: '8,2% Lolos Graduasi',
-    target2026: '10,0% Graduasi Mandiri',
-    description: 'Kemandirian ekonomi keluarga rentan melalui program pemberdayaan dan permodalan usaha terpadu.',
-    minVal: 4.0,
-    maxVal: 15.0,
+    name: 'Bantuan permakanan disabilitas',
+    shortName: 'Permakanan disabilitas',
+    unit: 'orang penerima',
+    nationalValue: '36.000 orang penerima',
+    target2026: 'Target 2027 ≥36.000 | 2026 terhenti',
+    description: 'Dalam proses peralihan & sinkronisasi program ke BGN.',
+    minVal: 0,
+    maxVal: 50000,
     colorScheme: 'red',
-    getValue: (w) => {
-      const num = w.isPrioritas ? 5.2 : 9.8;
+    getValue: () => {
       return {
-        num,
-        display: `${num.toString().replace('.', ',')}%`,
-        label: 'Tingkat Graduasi',
-        subtext: 'Keluarga Binaan Berhasil Mandiri',
-        statusLabel: num >= 8.0 ? 'Pemberdayaan Berhasil' : 'Butuh Pendampingan PKH',
-        statusType: num >= 8.0 ? 'success' : 'warning',
+        num: 36000,
+        display: '36.000 orang penerima',
+        label: 'Penerima Disabilitas',
+        subtext: 'Target 2027 ≥36.000 | 2026 terhenti · Capaian 2025',
+        statusLabel: 'Proses Sinkronisasi BGN',
+        statusType: 'warning',
+      };
+    },
+  },
+  {
+    id: 'cakupan_lansia_desil',
+    pillarId: 'kemiskinan',
+    name: 'Cakupan lansia desil 1–5',
+    shortName: 'Lansia desil 1–5',
+    unit: '% sasaran',
+    nationalValue: '0,66% sasaran',
+    target2026: '2026 belum tersedia',
+    description: 'Perlindungan sosial & jaminan kesejahteraan lanjut usia.',
+    minVal: 0,
+    maxVal: 2,
+    colorScheme: 'red',
+    getValue: () => {
+      return {
+        num: 0.66,
+        display: '0,66% sasaran',
+        label: 'Cakupan Lansia',
+        subtext: '2026 belum tersedia · Capaian 2025',
+        statusLabel: 'Capaian 2025',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'cakupan_disabilitas_desil',
+    pillarId: 'kemiskinan',
+    name: 'Cakupan disabilitas desil 1–5',
+    shortName: 'Disabilitas desil 1–5',
+    unit: '% sasaran',
+    nationalValue: '0,41% sasaran',
+    target2026: '2026 belum tersedia',
+    description: 'Perlindungan sosial & pemenuhan hak penyandang disabilitas.',
+    minVal: 0,
+    maxVal: 2,
+    colorScheme: 'red',
+    getValue: () => {
+      return {
+        num: 0.41,
+        display: '0,41% sasaran',
+        label: 'Cakupan Disabilitas',
+        subtext: '2026 belum tersedia · Capaian 2025',
+        statusLabel: 'Capaian 2025',
+        statusType: 'normal',
+      };
+    },
+  },
+  {
+    id: 'bos_reguler',
+    pillarId: 'kemiskinan',
+    name: 'Bantuan Operasional Sekolah Reguler',
+    shortName: 'BOS Reguler',
+    unit: 'sekolah penerima',
+    nationalValue: '432.654 (99%)',
+    target2026: 'Target 2026: 432.716',
+    description: 'Penyaluran dana BOS reguler sekolah dasar & menengah.',
+    minVal: 0,
+    maxVal: 450000,
+    colorScheme: 'red',
+    getValue: () => {
+      return {
+        num: 99.9,
+        display: '432.654 (99%) sekolah',
+        label: 'Sekolah Penerima BOS',
+        subtext: 'Target 2026: 432.716 · Capaian 2026 (99,9%)',
+        statusLabel: 'Tersalurkan 99,9%',
+        statusType: 'success',
+      };
+    },
+  },
+  {
+    id: 'bop_pendidikan',
+    pillarId: 'kemiskinan',
+    name: 'Bantuan Operasional Pendidikan',
+    shortName: 'BOP Pendidikan',
+    unit: 'Lembaga Penerima',
+    nationalValue: '396.618 lembaga (97,5%)',
+    target2026: 'Target 2026: 406.741',
+    description: 'Dukungan operasional PAUD & pendidikan non-formal.',
+    minVal: 0,
+    maxVal: 420000,
+    colorScheme: 'red',
+    getValue: () => {
+      return {
+        num: 97.5,
+        display: '396.618 lembaga (97,5%)',
+        label: 'Lembaga Penerima BOP',
+        subtext: 'Target 2026: 406.741 · Capaian 2026 (97,5%)',
+        statusLabel: 'Tersalurkan 97,5%',
+        statusType: 'success',
+      };
+    },
+  },
+  {
+    id: 'bos_madrasah',
+    pillarId: 'kemiskinan',
+    name: 'Bantuan Operasional Sekolah Madrasah',
+    shortName: 'BOS Madrasah',
+    unit: 'juta penerima',
+    nationalValue: '10.36 juta penerima (100%)',
+    target2026: 'Target 2026: 10,36 juta',
+    description: 'Penyaluran BOS madrasah di lingkungan Kementerian Agama.',
+    minVal: 0,
+    maxVal: 15,
+    colorScheme: 'red',
+    getValue: () => {
+      return {
+        num: 100,
+        display: '10.36 juta penerima (100%)',
+        label: 'Penerima BOS Madrasah',
+        subtext: 'Target 2026 · Capaian 2026 (100%)',
+        statusLabel: 'Tersalurkan 100%',
+        statusType: 'success',
       };
     },
   },
@@ -674,19 +1010,36 @@ export function getIndicatorsByPillar(pillarId: MapPillarId): MapIndicatorDef[] 
 
 const ID_ALIASES: Record<string, string> = {
   // Kesehatan aliases
+  tb: 'tb_penemuan',
   tb_penuntasan: 'tb_penemuan',
-  mbg_kesehatan: 'mbg_3b',
+  ckg: 'ckg_kesehatan',
+  rsud: 'rsud_spesialis',
   rsud_kesiapan: 'rsud_spesialis',
+  mbg_kesehatan: 'mbg_3b',
+  mbg_balita: 'mbg_3b',
+  mbg_ibu_hamil: 'mbg_3b',
+  mbg_ibu_menyusui: 'mbg_3b',
   stunting: 'stunting_prev',
   // Bencana aliases
+  rehabilitasi_rekonstruksi_sumatera: 'rehabilitasi_sumatera',
+  huntap: 'huntap_bencana',
+  huntara: 'huntara_bencana',
+  infrastruktur: 'infrastruktur_bencana',
   destana_mandiri: 'infrastruktur_bencana',
   ews_bencana: 'mitigasi_bencana',
   // Kemiskinan aliases
+  kemiskinan: 'tingkat_kemiskinan_pilar',
+  kemiskinan_ekstrem: 'kemiskinan_ekstrem_pilar',
   dtsen_kemiskinan: 'dtsen_desil_pilar',
   bansos_kemiskinan: 'graduasi_bansos_pilar',
   pemberdayaan_rentan: 'tingkat_kemiskinan_pilar',
   // Pendidikan aliases
-  ifp_disalurkan: 'ifp_digitalisasi',
+  revitalisasi_sarpras: 'revitalisasi_satdik',
+  digitalisasi_pembelajaran: 'ifp_digitalisasi',
+  digitalisasi_pendidikan: 'ifp_digitalisasi',
+  sekolah_unggul_garuda: 'sug_transformasi',
+  sug: 'sug_transformasi',
+  sug_semua: 'sug_transformasi',
 };
 
 export function getDefaultIndicatorForPillar(pillarId: MapPillarId): MapIndicatorDef {
